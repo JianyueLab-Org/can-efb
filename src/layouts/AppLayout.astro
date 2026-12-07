@@ -128,6 +128,10 @@ const user = toFrameUser(Astro.locals.user);
           locate: t("map.locate"),
           view3d: t("map.view3d"),
           view3dHint: t("map.view3dHint"),
+          oceanic: {
+            flightLevels: t("map.oceanic.flightLevels"),
+            valid: t("map.oceanic.valid"),
+          },
           chartHigh: t("map.chart.high"),
           chartLow: t("map.chart.low"),
           weatherLight: t("map.weather.light"),
@@ -213,6 +217,7 @@ const user = toFrameUser(Astro.locals.user);
           ctr: t("map.layers.ctr"),
           app: t("map.layers.app"),
           restricted: t("map.layers.restricted"),
+          oceanic: t("map.layers.oceanic"),
         }}
         client:load
         transition:persist

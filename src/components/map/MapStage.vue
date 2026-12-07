@@ -95,6 +95,7 @@ import {
   type LayerPrefs,
 } from "@/lib/mapPrefs";
 import { hideNaip } from "@/lib/naip";
+import type { OceanicPopupText } from "@/lib/oceanic";
 import { subscribePanelLayout } from "@/lib/mapBus";
 import { pinboardReserve, viewerBottom, withPinboard } from "@/lib/pinboard";
 import {
@@ -113,7 +114,7 @@ const props = defineProps<{
   aipAccess: number;
   /** 航图列表和查看器要的那几本词典（AppLayout 挑好）。 */
   chartMessages: Record<string, unknown>;
-  /** 九个图层开关的文案，已翻译。降水的那个名字在 `t.mode.weather`。 */
+  /** 十个图层开关的文案，已翻译。降水的那个名字在 `t.mode.weather`。 */
   layerLabels: Record<Exclude<LayerToggle, "weather">, string>;
   /** 图层相关的几句话，已翻译。`planOnMap` 带 `{from}` / `{to}`，`layerFailed` 带 `{layer}`。 */
   t: {
@@ -128,6 +129,8 @@ const props = defineProps<{
     /** 「3D」按钮，和倾斜时航线剖面的那句说明。 */
     view3d: string;
     view3dHint: string;
+    /** 点中大洋航迹时小窗里的两行标签。 */
+    oceanic: OceanicPopupText;
     /** IFR 高空 / 低空两张航图的全名。 */
     chartHigh: string;
     chartLow: string;
@@ -266,7 +269,16 @@ function toggleList() {
   else openList();
 }
 
-const { shownFixes, airports, runways, navaids, firs, mora, airspaces } = chart;
+const {
+  shownFixes,
+  airports,
+  runways,
+  navaids,
+  firs,
+  mora,
+  oceanic,
+  airspaces,
+} = chart;
 const ifrChart = chart.chart;
 const { ground, groundAttribution } = groundLayer;
 const {
@@ -319,6 +331,7 @@ const staticState = computed<Record<ChartLayerToggle, boolean>>(() => ({
   ctr: chart.showCtr.value,
   app: chart.showApp.value,
   restricted: chart.showRestricted.value,
+  oceanic: chart.showOceanic.value,
 }));
 
 const busy = computed(() => ({
@@ -426,6 +439,9 @@ function onToggle(id: LayerToggle) {
     case "mora":
       void chart.toggleMora();
       return;
+    case "oceanic":
+      void chart.toggleOceanic();
+      return;
     case "traffic":
       void live.toggleLive("traffic");
       return;
@@ -517,6 +533,7 @@ onBeforeUnmount(() => {
   // 还活着，就是一个谁也看不见的泄漏。
   route.stop();
   live.stop();
+  chart.stop();
   unsubscribeLayout?.();
   document.removeEventListener("astro:after-swap", reapplyViewerBottom);
   applyViewerBottom(null);
@@ -548,6 +565,8 @@ onBeforeUnmount(() => {
       :navaids="navaids"
       :firs="firs"
       :mora="mora"
+      :oceanic="oceanic"
+      :oceanic-text="t.oceanic"
       :traffic="traffic"
       :atc="atc"
       :atc-areas="atcAreas"

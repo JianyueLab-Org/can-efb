@@ -127,6 +127,19 @@ describe("readPrefs", () => {
     ).toBe(true);
   });
 
+  test("大洋航迹默认关；旧偏好没有这个键、或存坏了，都是关", () => {
+    expect(DEFAULT_PREFS.oceanic).toBe(false);
+    expect(
+      readPrefs(memoryStorage({ [PREF_KEY]: JSON.stringify({ mora: true }) }))
+        .oceanic,
+    ).toBe(false);
+    expect(
+      readPrefs(
+        memoryStorage({ [PREF_KEY]: JSON.stringify({ oceanic: "yes" }) }),
+      ).oceanic,
+    ).toBe(false);
+  });
+
   test("存坏了、或者 localStorage 本身会抛，一律回到默认", () => {
     expect(readPrefs(memoryStorage({ [PREF_KEY]: "{" }))).toEqual(
       DEFAULT_PREFS,

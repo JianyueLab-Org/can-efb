@@ -80,6 +80,12 @@ const ALLOW_LIST: Record<string, Allowed> = {
   "aip/runways": { methods: ["GET"], who: "lib/runways.ts，图上的跑道层" },
   // 终端等待。挂在航线的定位点上画成跑道形。
   "aip/holdings": { methods: ["GET"], who: "lib/holds.ts，航线上的等待航线" },
+  // 大洋航迹（NAT / PACOTS）。航迹一天发几版；图层开着时每 15 分钟重取，本层补的
+  // 十分钟缓存不另改 —— 一版新航迹最多晚一轮上图。
+  "aip/oceanic-tracks": {
+    methods: ["GET"],
+    who: "useChartLayers.ts 的大洋航迹图层",
+  },
 };
 
 /**
@@ -143,17 +149,23 @@ const ALLOW_PATTERNS: { pattern: RegExp; entry: Allowed }[] = [
   },
 ];
 
+/**
+ * 一条路径放不放行 —— handler 和测试用同一个函数。精确表走 `lookupAllowed`
+ * （只认自己的键，理由见 `lib/allowList.ts`），再查模式。
+ */
+export function allowed(path: string): Allowed | undefined {
+  return (
+    lookupAllowed(ALLOW_LIST, path) ??
+    ALLOW_PATTERNS.find((p) => p.pattern.test(path))?.entry
+  );
+}
+
 const PASS_THROUGH = ["content-type", "cache-control"];
 
 const handler: APIRoute = async (context) => {
   const rest = context.params.path ?? "";
-  // 精确表要走 `lookupAllowed`，不能直接下标 —— 对象字面量继承的那批键
-  // （`toString`、`constructor`、`__proto__`…）会假装命中，然后在
-  // `entry.methods` 那一行抛 TypeError。见 `lib/allowList.ts`。
-  const entry =
-    lookupAllowed(ALLOW_LIST, rest) ??
-    ALLOW_PATTERNS.find((p) => p.pattern.test(rest))?.entry;
-
+  // 精确表走 `lookupAllowed`，见 `allowed`。
+  const entry = allowed(rest);
   if (!entry) {
     return Response.json(
       { error: "not_allowed", message: "该接口不在此站的转发白名单内。" },

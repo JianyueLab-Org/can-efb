@@ -371,7 +371,8 @@
         "atcLive": "管制",
         "ctr": "區域",
         "app": "進近",
-        "restricted": "限制區"
+        "restricted": "限制區",
+        "oceanic": "大洋航跡"
       },
       "failure": {
         "init": "地圖沒能啟動。重新整理一次；仍然不行請把主控台裡的錯誤發給我們。",
@@ -384,6 +385,10 @@
       "locate": "定位到我的飛機",
       "view3d": "3D",
       "view3dHint": "傾斜視圖裡的航線高度按巡航高度估算，不含程序高度限制，不是性能計算。",
+      "oceanic": {
+        "flightLevels": "高度層",
+        "valid": "有效時間（UTC）"
+      },
       "chart": {
         "high": "IFR 高空",
         "low": "IFR 低空"

@@ -40,17 +40,25 @@ import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 import {
   Map as MapLibreMap,
   NavigationControl,
+  Popup,
   ScaleControl,
   setWorkerUrl,
   type GeoJSONSource,
+  type LngLatLike,
   type RasterTileSource,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { prefersReducedMotion } from "@jianyuelab-org/can-ui/motion";
 // eslint-disable-next-line import/no-unresolved -- Vite 的 worker 后缀，不是真实路径
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
-import type { FeatureCollection } from "geojson";
+import type { FeatureCollection, GeoJsonProperties } from "geojson";
 import { formatLatLon } from "@/lib/mapText";
+import {
+  OCEANIC_COLORS,
+  oceanicPopup,
+  type OceanicPopupText,
+  type OceanicSystem,
+} from "@/lib/oceanic";
 import {
   buildStyle,
   EXTRUDE,
@@ -154,6 +162,63 @@ function selectionAt(point: { x: number; y: number }): MapSelection | null {
     : null;
 }
 
+/**
+ * 大洋航迹的线和航迹号。点中弹一个 MapLibre 小窗，不进详情卡那一套选择：卡片是给实
+ * 时的席位和飞机的，一条航迹只有两三行。线细，点中范围四周各放宽几像素。
+ */
+const OCEANIC_LAYERS = ["oceanic-tracks", "oceanic-labels"];
+const OCEANIC_HIT_PX = 5;
+let trackPopup: Popup | null = null;
+
+function oceanicAt(point: { x: number; y: number }) {
+  if (!map) return undefined;
+  const layers = OCEANIC_LAYERS.filter((id) => map!.getLayer(id));
+  if (!layers.length) return undefined;
+  return map.queryRenderedFeatures(
+    [
+      [point.x - OCEANIC_HIT_PX, point.y - OCEANIC_HIT_PX],
+      [point.x + OCEANIC_HIT_PX, point.y + OCEANIC_HIT_PX],
+    ],
+    { layers },
+  )[0];
+}
+
+function closeTrackPopup() {
+  trackPopup?.remove();
+  trackPopup = null;
+}
+
+/** 文字一律走 `textContent`：航迹号来自外部电报，不当 HTML 拼。 */
+function showTrackPopup(properties: GeoJsonProperties, at: LngLatLike) {
+  if (!map) return;
+  const content = oceanicPopup(properties, props.oceanicText);
+  const root = document.createElement("div");
+  const title = document.createElement("p");
+  title.className = "font-mono text-sm font-semibold";
+  title.style.color = OCEANIC_COLORS[content.system as OceanicSystem] ?? "";
+  title.textContent = content.title;
+  const list = document.createElement("dl");
+  list.className = "mt-1 space-y-0.5 text-xs";
+  for (const [label, value] of content.rows) {
+    const row = document.createElement("div");
+    row.className = "flex items-baseline justify-between gap-3";
+    const term = document.createElement("dt");
+    term.className = "shrink-0 text-muted";
+    term.textContent = label;
+    const detail = document.createElement("dd");
+    detail.className = "text-right font-mono text-ink";
+    detail.textContent = value;
+    row.append(term, detail);
+    list.append(row);
+  }
+  root.append(title, list);
+  closeTrackPopup();
+  trackPopup = new Popup({ className: "oceanic-popup", maxWidth: "18rem" })
+    .setLngLat(at)
+    .setDOMContent(root)
+    .addTo(map);
+}
+
 const props = defineProps<{
   points: RoutePoint[];
   markers?: RoutePoint[];
@@ -232,6 +297,13 @@ const props = defineProps<{
    * 没法再分开排版。见 lib/mora.ts。
    */
   mora?: FeatureCollection | null;
+  /**
+   * 大洋航迹（`lib/oceanic.ts` 的 `toOceanicFeatures`），属性已压平成字符串。几何原样
+   * 画，断开的几截不连。
+   */
+  oceanic?: FeatureCollection | null;
+  /** 点中航迹时小窗里的两行标签，已翻译。 */
+  oceanicText: OceanicPopupText;
   /** 其余在线航班。自己那架**不在**这里，见 own。 */
   traffic?: FeatureCollection | null;
   /**
@@ -517,6 +589,7 @@ function render() {
   setSource("airspaces", props.airspaces);
   setSource("firs", props.firs);
   setSource("mora", props.mora);
+  setSource("oceanic", props.oceanic);
   setSource("traffic", props.traffic);
   setSource("atcAreas", props.atcAreas);
   setSource("atcLabels", props.atcLabels);
@@ -786,11 +859,19 @@ onMounted(() => {
   // 立体要素的宽度按整级缩放铺，缩放停下后看要不要重铺（render3d 里按级比）。
   map.on("zoomend", render3d);
   map.on("moveend", emitViewport);
-  map.on("click", (event) => emit("select", selectionAt(event.point)));
-  // 悬停在席位或飞机上换成手指，否则没人知道这些东西点得动。
+  map.on("click", (event) => {
+    const selection = selectionAt(event.point);
+    emit("select", selection);
+    closeTrackPopup();
+    if (selection) return;
+    const track = oceanicAt(event.point);
+    if (track) showTrackPopup(track.properties, event.lngLat);
+  });
+  // 悬停在席位、飞机或大洋航迹上换成手指，否则没人知道这些东西点得动。
   map.on("mousemove", (event) => {
     if (!map) return;
-    map.getCanvas().style.cursor = selectionAt(event.point) ? "pointer" : "";
+    map.getCanvas().style.cursor =
+      selectionAt(event.point) || oceanicAt(event.point) ? "pointer" : "";
   });
 
   resizeObserver = new ResizeObserver(() => map?.resize());
@@ -835,6 +916,7 @@ watch(
     props.navaids,
     props.firs,
     props.mora,
+    props.oceanic,
     props.airspaces,
     props.traffic,
     props.atc,
@@ -882,9 +964,13 @@ watch(
   { deep: true },
 );
 
+/* 航迹换了一版（刷新）或这一层关了：小窗里那几行可能已经不是图上的了，收起来。 */
+watch(() => props.oceanic, closeTrackPopup);
+
 onBeforeUnmount(() => {
   themeObserver?.disconnect();
   resizeObserver?.disconnect();
+  closeTrackPopup();
   styleReady = false;
   map?.remove();
   map = null;

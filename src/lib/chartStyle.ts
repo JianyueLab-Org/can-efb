@@ -38,6 +38,7 @@ import {
   WEATHER_SOURCE,
   WEATHER_TILE_URL,
 } from "@/lib/weather";
+import { OCEANIC_COLORS } from "@/lib/oceanic";
 
 export type Theme = "light" | "dark";
 
@@ -272,6 +273,11 @@ export const WIDTH = {
   border: 0.8,
   grid: 0.4,
   fir: 1.2,
+  /** 大洋航迹（`lib/oceanic.ts`）。 */
+  oceanic: [
+    [2, 1.4],
+    [8, 2.4],
+  ],
   atcArea: 1.6,
   /** 进近的范围圈（找不到进近多边形时的替身），can-radar 的 `rangeStyle`。 */
   atcRange: 1,
@@ -361,6 +367,7 @@ export const TEXT = {
   /** 代号牌里的字。 */
   airway: 8.5,
   fir: 10,
+  oceanic: 11,
   grid: 9,
   airspace: 9,
   mora: 11,
@@ -851,6 +858,7 @@ export const SOURCE_IDS = [
   "airspaces",
   "firs",
   "mora",
+  "oceanic",
   "atcAreas",
   "atcLabels",
   "atc",
@@ -898,11 +906,11 @@ const symbolOnly = {
  * 建整份样式。图层顺序自下而上：
  *
  *   底图（海、陆、国界、经纬网）→ 机场地面 → 空域填充 → 空域和情报区边界 → 空域立体块
- *   → 航路 → 计划航线 → 航线高度剖面 → 航路点 / 导航台 / 机场符号 → 全部标注 → 机组高
- *   度柱 → 在线机组 → 自己的航迹 → 自己
+ *   → 航路 → 大洋航迹 → 计划航线 → 航线高度剖面 → 航路点 / 导航台 / 机场符号 → 全部标注
+ *   → 机组高度柱 → 在线机组 → 自己的航迹 → 自己
  *
- * 标注内部自下而上是：经纬网、MORA、情报区、空域、地面、航路点、航路代号牌、导航台、
- * 机场、跑道号、管制、计划航线。MapLibre 先放上面的，所以后者优先。
+ * 标注内部自下而上是：经纬网、MORA、情报区、大洋航迹号、空域、地面、航路点、航路代号牌、
+ * 导航台、机场、跑道号、管制、计划航线。MapLibre 先放上面的，所以后者优先。
  */
 /** `routeLegs`：计划点亮的航段键，见 `onRouteOf`。 */
 export function buildStyle(
@@ -912,6 +920,13 @@ export function buildStyle(
   const c = COLORS[theme];
   const onRoute = onRouteOf(routeLegs);
   const halo = { "text-halo-color": c.halo, "text-halo-width": TEXT.haloWidth };
+  const oceanicColor = [
+    "match",
+    ["get", "system"],
+    "PACOTS",
+    OCEANIC_COLORS.PACOTS,
+    OCEANIC_COLORS.NAT,
+  ];
   const img = (key: ThemedIcon | Pattern | Shield) => themedImage(key, theme);
 
   const sources: Record<string, unknown> = {};
@@ -1377,6 +1392,20 @@ export function buildStyle(
         ),
       },
     },
+    {
+      /* 大洋航迹：NAT 青、PACOTS 橙，深浅主题同色（和 can-radar 一致）。几何原样画，
+       * MultiLineString 断开的地方不连 —— 见 `lib/oceanic.ts`。不设缩放门槛：一条航
+       * 迹横跨一个大洋，缩到最小正好看全。 */
+      id: "oceanic-tracks",
+      type: "line",
+      source: "oceanic",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": oceanicColor,
+        "line-width": ramp(WIDTH.oceanic),
+        "line-opacity": 0.9,
+      },
+    },
 
     // ------------------------------------------------ 计划航线
     {
@@ -1622,6 +1651,22 @@ export function buildStyle(
         "text-letter-spacing": 0.12,
       },
       paint: { "text-color": c.fir, ...halo },
+    },
+    {
+      // 航迹号沿线写，颜色跟线。
+      id: "oceanic-labels",
+      type: "symbol",
+      source: "oceanic",
+      layout: {
+        "symbol-placement": "line",
+        "symbol-spacing": 300,
+        "text-field": ["get", "trackId"],
+        "text-font": TEXT.font,
+        "text-size": TEXT.oceanic,
+        "text-keep-upright": true,
+        "text-max-angle": 30,
+      },
+      paint: { "text-color": oceanicColor, ...halo },
     },
     {
       // 空域代号 + 垂直范围，落在多边形中心。
