@@ -38,6 +38,7 @@ import {
 } from "@/lib/mora";
 import { fetchFIRs, firBoundaries } from "@/lib/firs";
 import { fetchOceanicTracks, OCEANIC_REFRESH_MS } from "@/lib/oceanic";
+import { requestGen } from "@/lib/requestGen";
 import { fetchAirportPins, toAirportPoints } from "@/lib/airports";
 import {
   airportRunwaySummary,
@@ -696,6 +697,8 @@ export function useChartLayers(options: ChartLayerOptions) {
   const showOceanic = ref(false);
   const oceanic = shallowRef<FeatureCollection | null>(null);
   let oceanicTimer: ReturnType<typeof setInterval> | undefined;
+  /** 大洋航迹自己的请求代号：开、关、卸载、每次重取都换号，旧回答一律不落地。 */
+  const oceanicGen = requestGen();
 
   /** 关掉、失败、卸载时停表。地图是 `transition:persist` 的，卸载一般走不到。 */
   function stopOceanicTimer() {
@@ -703,13 +706,20 @@ export function useChartLayers(options: ChartLayerOptions) {
     oceanicTimer = undefined;
   }
 
+  /** 卸载：停表并作废在路上的请求。 */
+  function stopOceanic() {
+    oceanicGen.invalidate();
+    stopOceanicTimer();
+  }
+
   async function loadOceanic() {
     if (!showOceanic.value || notice.isDeniedThisSession()) return;
     const gen = aip.gen;
+    const token = oceanicGen.next();
     layerBusy.value = true;
     try {
       const tracks = await fetchOceanicTracks();
-      if (gen !== aip.gen) return;
+      if (gen !== aip.gen || !oceanicGen.isCurrent(token)) return;
       notice.clearFailure("oceanic");
       // 取的途中被关掉了：不许把图层写回来。
       if (!showOceanic.value) return;
@@ -717,7 +727,7 @@ export function useChartLayers(options: ChartLayerOptions) {
       if (tracks.features.length) notice.clearNotice("oceanic");
       else notice.setNotice("oceanic", text.emptyGeneric);
     } catch (error) {
-      if (gen !== aip.gen) return;
+      if (gen !== aip.gen || !oceanicGen.isCurrent(token)) return;
       if (isDenied(error)) notice.noteDenied();
       else notice.noteFailure("oceanic");
       console.error("[efb:map] 大洋航迹加载失败:", error);
@@ -733,6 +743,7 @@ export function useChartLayers(options: ChartLayerOptions) {
     prefs.oceanic = on;
     writePrefs(prefs);
     stopOceanicTimer();
+    oceanicGen.invalidate();
     if (!on) {
       showOceanic.value = false;
       oceanic.value = null;
@@ -918,7 +929,7 @@ export function useChartLayers(options: ChartLayerOptions) {
     showOceanic,
     oceanic,
     toggleOceanic,
-    stop: stopOceanicTimer,
+    stop: stopOceanic,
   };
 }
 
