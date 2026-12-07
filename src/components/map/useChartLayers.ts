@@ -37,6 +37,8 @@ import {
   type MORACell,
 } from "@/lib/mora";
 import { fetchFIRs, firBoundaries } from "@/lib/firs";
+import { fetchOceanicTracks, OCEANIC_REFRESH_MS } from "@/lib/oceanic";
+import { requestGen } from "@/lib/requestGen";
 import { fetchAirportPins, toAirportPoints } from "@/lib/airports";
 import {
   airportRunwaySummary,
@@ -63,7 +65,7 @@ export interface Viewport {
 
 export type ChartLayerToggle = Exclude<LayerId, "live" | "weather">;
 /**
- * 图层菜单里的十个开关。实时那两层各一个，但失败时算同一次取数（`live`）；降水归
+ * 图层菜单里的十一个开关。实时那两层各一个，但失败时算同一次取数（`live`）；降水归
  * `useWeatherLayer`。
  */
 export type LayerToggle = ChartLayerToggle | "traffic" | "atcLive" | "weather";
@@ -685,6 +687,76 @@ export function useChartLayers(options: ChartLayerOptions) {
   }
 
   /**
+   * 大洋航迹（NAT / PACOTS）。整份取（全世界几十条线），不按视野裁、不设缩放门槛；
+   * 开着时每 `OCEANIC_REFRESH_MS` 重取一次，关掉就停 —— 航迹一天换几版，打开 EFB 一整
+   * 段越洋飞行，图上不能一直是起飞时那一版。
+   *
+   * 失败（首次或某次刷新）都退回关、停表，和导航台同一条：开关亮着却画着过期或空的
+   * 线，比说一声「没取到」更糟。
+   */
+  const showOceanic = ref(false);
+  const oceanic = shallowRef<FeatureCollection | null>(null);
+  let oceanicTimer: ReturnType<typeof setInterval> | undefined;
+  /** 大洋航迹自己的请求代号：开、关、卸载、每次重取都换号，旧回答一律不落地。 */
+  const oceanicGen = requestGen();
+
+  /** 关掉、失败、卸载时停表。地图是 `transition:persist` 的，卸载一般走不到。 */
+  function stopOceanicTimer() {
+    clearInterval(oceanicTimer);
+    oceanicTimer = undefined;
+  }
+
+  /** 卸载：停表并作废在路上的请求。 */
+  function stopOceanic() {
+    oceanicGen.invalidate();
+    stopOceanicTimer();
+  }
+
+  async function loadOceanic() {
+    if (!showOceanic.value || notice.isDeniedThisSession()) return;
+    const gen = aip.gen;
+    const token = oceanicGen.next();
+    layerBusy.value = true;
+    try {
+      const tracks = await fetchOceanicTracks();
+      if (gen !== aip.gen || !oceanicGen.isCurrent(token)) return;
+      notice.clearFailure("oceanic");
+      // 取的途中被关掉了：不许把图层写回来。
+      if (!showOceanic.value) return;
+      oceanic.value = tracks;
+      if (tracks.features.length) notice.clearNotice("oceanic");
+      else notice.setNotice("oceanic", text.emptyGeneric);
+    } catch (error) {
+      if (gen !== aip.gen || !oceanicGen.isCurrent(token)) return;
+      if (isDenied(error)) notice.noteDenied();
+      else notice.noteFailure("oceanic");
+      console.error("[efb:map] 大洋航迹加载失败:", error);
+      showOceanic.value = false;
+      oceanic.value = null;
+      stopOceanicTimer();
+    } finally {
+      layerBusy.value = false;
+    }
+  }
+
+  async function toggleOceanic(on = !showOceanic.value) {
+    prefs.oceanic = on;
+    writePrefs(prefs);
+    stopOceanicTimer();
+    oceanicGen.invalidate();
+    if (!on) {
+      showOceanic.value = false;
+      oceanic.value = null;
+      notice.clearNotice("oceanic");
+      return;
+    }
+    if (notice.isDeniedThisSession()) return;
+    showOceanic.value = true;
+    oceanicTimer = setInterval(() => void loadOceanic(), OCEANIC_REFRESH_MS);
+    await loadOceanic();
+  }
+
+  /**
    * 「不使用受限汇编」变了（设置页，或另一个标签页）。
    *
    * 图上每一层 can-db 数据都是按旧值取的，**全部作废、开着的重取**。只重取一部分，
@@ -724,6 +796,10 @@ export function useChartLayers(options: ChartLayerOptions) {
     if (showMora.value) {
       mora.value = null;
       if (lastViewport) void loadMoraFor(lastViewport);
+    }
+    if (showOceanic.value) {
+      oceanic.value = null;
+      void loadOceanic();
     }
     if (lastViewport) void loadForZoom(lastViewport.zoom);
   }
@@ -787,6 +863,7 @@ export function useChartLayers(options: ChartLayerOptions) {
     if (saved.ctr) void toggleAirspace("ctr");
     if (saved.app) void toggleAirspace("app");
     if (saved.restricted) void toggleAirspace("restricted");
+    if (saved.oceanic) void toggleOceanic(true);
   }
 
   /**
@@ -807,6 +884,9 @@ export function useChartLayers(options: ChartLayerOptions) {
         return;
       case "mora":
         if (lastViewport) void loadMoraFor(lastViewport);
+        return;
+      case "oceanic":
+        if (!showOceanic.value) void toggleOceanic(true);
         return;
       default: {
         const flag =
@@ -846,6 +926,10 @@ export function useChartLayers(options: ChartLayerOptions) {
     restore,
     retry,
     reloadAip,
+    showOceanic,
+    oceanic,
+    toggleOceanic,
+    stop: stopOceanic,
   };
 }
 

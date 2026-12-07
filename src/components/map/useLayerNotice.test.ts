@@ -34,4 +34,11 @@ describe("useLayerNotice", () => {
     n.noteDenied();
     expect(n.failure.value).toBeNull();
   });
+
+  test("大洋航迹走 can-db：被拒过之后它的失败也不挂重试", () => {
+    const n = useLayerNotice("denied");
+    n.noteDenied();
+    n.noteFailure("oceanic");
+    expect(n.failure.value).toBeNull();
+  });
 });

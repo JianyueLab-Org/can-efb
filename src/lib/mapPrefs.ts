@@ -60,6 +60,11 @@ export interface LayerPrefs {
    * 栏。后来加的键，旧偏好里没有，`readPrefs` 按默认值补上。
    */
   pinboard: boolean;
+  /**
+   * 大洋航迹（NAT / PACOTS，can-db）。后来加的键，旧偏好里没有，`readPrefs` 按默认
+   * 值补上。
+   */
+  oceanic: boolean;
 }
 
 /**
@@ -91,6 +96,8 @@ export const DEFAULT_PREFS: LayerPrefs = {
   weather: false,
   // **默认开。** 钉住的航图是这次飞行要看的那几张，第一眼就该在。
   pinboard: true,
+  // **默认关。** 只有越洋飞行才用得上，而它从缩到最小就开始画。
+  oceanic: false,
 };
 
 function localStorageOrNull(): Storage | null {
@@ -119,6 +126,7 @@ export function readPrefs(
     delete saved.airway;
     if (!isIfrChart(saved.chart)) delete saved.chart;
     if (typeof saved.pinboard !== "boolean") delete saved.pinboard;
+    if (typeof saved.oceanic !== "boolean") delete saved.oceanic;
     return { ...DEFAULT_PREFS, ...saved };
   } catch {
     return { ...DEFAULT_PREFS };

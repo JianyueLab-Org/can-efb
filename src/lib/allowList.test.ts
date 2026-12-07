@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { allowed as dbAllowed } from "../pages/api/db/[...path]";
 import { allowed } from "../pages/api/v1/[...path]";
 import { lookupAllowed } from "./allowList";
 
@@ -102,5 +103,24 @@ describe("通知铃", () => {
 
   test.each(INHERITED)("继承来的 %s 仍然不算命中", (key) => {
     expect(allowed(key)).toBeUndefined();
+  });
+});
+
+describe("can-db 反代：大洋航迹", () => {
+  test("aip/oceanic-tracks 只放 GET，写着谁在用", () => {
+    const entry = dbAllowed("aip/oceanic-tracks");
+    expect(entry?.methods).toEqual(["GET"]);
+    expect(entry?.who).toContain("useChartLayers.ts");
+  });
+
+  test.each(["aip/oceanic-tracks/NAT", "aip/oceanic", "aip/oceanic-tracks/"])(
+    "%s 不在名单上",
+    (path) => {
+      expect(dbAllowed(path)).toBeUndefined();
+    },
+  );
+
+  test.each(INHERITED)("继承来的 %s 不算命中", (key) => {
+    expect(dbAllowed(key)).toBeUndefined();
   });
 });

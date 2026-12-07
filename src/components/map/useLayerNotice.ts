@@ -18,6 +18,7 @@ export type LayerId =
   | "ctr"
   | "app"
   | "restricted"
+  | "oceanic"
   | "live"
   | "weather";
 
@@ -33,6 +34,7 @@ const CAN_DB_LAYERS: ReadonlySet<LayerId> = new Set<LayerId>([
   "ctr",
   "app",
   "restricted",
+  "oceanic",
 ]);
 
 export interface LayerNotice {

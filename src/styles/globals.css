@@ -403,6 +403,19 @@
   border-radius: var(--radius-card);
 }
 
+/* 大洋航迹的小窗（RouteMap 的 `showTrackPopup`）。MapLibre 默认白底，深色主题下刺
+   眼；换成和详情卡同一种不透明底，尖角去掉。 */
+.oceanic-popup .maplibregl-popup-content {
+  padding: 0.5rem 1.75rem 0.5rem 0.75rem;
+  border-radius: var(--radius-card);
+  background-color: var(--surface-overlay);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-popover);
+}
+.oceanic-popup .maplibregl-popup-tip {
+  display: none;
+}
+
 .map-layer-btn {
   font-size: 0.75rem;
   padding: 0.25rem 0.6rem;
