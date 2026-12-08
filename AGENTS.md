@@ -289,7 +289,8 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 
 - ATC info 的 `Covering sector - T30` 只画那几个扇区；`Extending - ZGZU` 按同一席位后缀再对一次，FSS 不扩（`lib/atisSectors.ts`）。
 - 一个 id 有陆上、洋区两块时，`_FSS` 取洋区，其余取陆上。
-- 标注「呼号 频率」：区域在第一块边界外接框中心，进近在多边形最北顶点，扩出去的那块标扩出去的呼号（本人在线时不标）。
+- 标注「呼号 频率」：区域在第一块边界外接框中心，进近在多边形最北顶点，扩出去的那块标扩出去的呼号（本人在线时不标）。标注带 `kind`（`fir` / `tracon`）：进近的标注挂在顶点上方（`text-anchor: bottom`，上移 0.3 em），边界线从字下面走，不穿过字；区域的在点上居中。
+- 管制标注的字色是 `facilityTextHex`（`lib/atc.ts`）：席位色往黑（浅底）或白（深底）挪到刚好对光晕 4.5:1（`lib/contrast.ts` 的 `legibleHex`），本来就够的不动。点、线、面照用席位色。can-ios-kit 的 `MapPalette.facilityTextHex` 和 `CANMapLayers.atcLabels` 是同一份，改一边就改另一边。
 - 放行 / 地面 / 塔台 / 进近写了 `Extending - ZSSS`：在那个场再标一个同席位呼号的点（`ZSPD_TWR` → `ZSSS_TWR`，`ZSPD_APP` → `ZSSS_APP`），坐标取机场表；进近另外画那个场的进近多边形。三字码经 `lib/airportCodes.ts` 落到 ICAO，标牌写 ICAO；备用写法（`IsPseudo=1`）只给场面席位认。那个场已有人登着同一席位时不标。
 - ATIS（`feed.atis`，按数组认，不按 facility）画成琥珀色的点，不画范围不画圈；Extending 同上（`ZSPD_ATIS` → `ZSSS_ATIS`）。不算进管制按钮的角标数。
 

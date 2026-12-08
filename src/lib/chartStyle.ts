@@ -31,7 +31,7 @@ import type { StyleSpecification } from "maplibre-gl";
 import type { Feature, FeatureCollection } from "geojson";
 import type { NavaidClass } from "@/lib/aip";
 import { GROUND_MIN_ZOOM } from "@/lib/ground";
-import { FACILITY_COLORS } from "@/lib/atc";
+import { FACILITY_COLORS, facilityTextHex } from "@/lib/atc";
 import { altitudeRamp } from "@/lib/traffic";
 import {
   WEATHER_MAX_ZOOM,
@@ -673,6 +673,30 @@ export function facilityColor(): unknown {
   // 兜底：没见过的 facility 画成 OBS 的灰，而不是让整条表达式失效。
   return ["match", ["get", "facility"], ...cases, FACILITY_COLORS[0]];
 }
+
+/**
+ * 管制标注的字色：写在 `background`（光晕）上的席位色（`lib/atc.ts` 的 `facilityTextHex`），
+ * 两套主题下每个标注对光晕都有 4.5:1。和 `facilityColor` 同一个 `match` 形状；点、线、面
+ * 照用 `facilityColor`。
+ */
+export function facilityTextColor(background: string): unknown {
+  const cases: (string | number)[] = [];
+  for (const facility of Object.keys(FACILITY_COLORS).map(Number)) {
+    cases.push(facility, facilityTextHex(facility, background));
+  }
+  return [
+    "match",
+    ["get", "facility"],
+    ...cases,
+    facilityTextHex(0, background),
+  ];
+}
+
+/**
+ * 进近的标注（`kind` 为 `tracon`）落在多边形最北的顶点上，边界线正好从那里过：挂到顶点上方，
+ * 线从字下面走，不穿过字。别的标注在点上居中。
+ */
+const isTraconLabel = ["==", ["get", "kind"], "tracon"];
 
 /**
  * 管制范围的颜色。区域一律用区域那个青色（can-radar 的 `AREA_COLORS.active`），
@@ -1914,7 +1938,8 @@ export function buildStyle(
     },
     {
       /* 有人上席的空域，一块标一次「呼号 频率」：区域标在边界外接框中心，进近标
-         在多边形最北的顶点（can-radar 的标牌位置，`lib/atcCoverage.ts`）。 */
+         在多边形最北的顶点（can-radar 的标牌位置，`lib/atcCoverage.ts`），挂在顶点
+         上方（`isTraconLabel`）。 */
       id: "atc-area-labels",
       type: "symbol",
       source: "atcLabels",
@@ -1924,8 +1949,15 @@ export function buildStyle(
         "text-font": TEXT.font,
         "text-size": TEXT.atc,
         "text-letter-spacing": 0.08,
+        "text-anchor": ["case", isTraconLabel, "bottom", "center"],
+        "text-offset": [
+          "case",
+          isTraconLabel,
+          ["literal", [0, -0.3]],
+          ["literal", [0, 0]],
+        ],
       },
-      paint: { "text-color": facilityColor(), ...halo },
+      paint: { "text-color": facilityTextColor(c.halo), ...halo },
     },
     {
       id: "atc-labels",
@@ -1943,7 +1975,7 @@ export function buildStyle(
         "text-offset": [0, 1.1],
         "text-anchor": "top",
       },
-      paint: { "text-color": facilityColor(), ...halo },
+      paint: { "text-color": facilityTextColor(c.halo), ...halo },
     },
     {
       /* 计划航线的沿线航路代号。在航路代号出现那一级，已在航路网上点亮的腿把标注交

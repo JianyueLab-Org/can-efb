@@ -393,7 +393,10 @@ export type AreaKind = "fir" | "tracon" | "ring";
 export interface Coverage {
   /** 范围：`kind` 是 `fir` / `tracon` / `ring`，另带 `callsign`、`frequency`、`facility`。 */
   areas: FeatureCollection;
-  /** 范围的标注点，`label` 是「呼号 频率」。 */
+  /**
+   * 范围的标注点，`label` 是「呼号 频率」。`kind` 是它标的那块：`fir` 标在外接框中心，
+   * `tracon` 标在最北的顶点，样式把它挂到那个顶点上方。
+   */
   labels: FeatureCollection;
   /** 仍然画成点的席位：场面席位，外加对不上任何范围的。 */
   points: DatafeedController[];
@@ -486,6 +489,7 @@ export function buildCoverage(
   const label = (
     c: DatafeedController,
     at: Position | null,
+    kind: AreaKind,
     callsign = c.callsign,
   ) => {
     if (!at) return;
@@ -495,6 +499,7 @@ export function buildCoverage(
         label: `${callsign} ${c.frequency}`,
         station: c.callsign,
         facility: c.facility,
+        kind,
       },
       geometry: { type: "Point", coordinates: at },
     });
@@ -508,7 +513,7 @@ export function buildCoverage(
       if (shapes.length) {
         drawn = true;
         for (const shape of shapes) area(c, shape, "fir");
-        label(c, boundsCenter(shapes[0]));
+        label(c, boundsCenter(shapes[0]), "fir");
         // Extending 出去的那几块各标一个「扩出去的呼号」，除非那个呼号本人在线，
         // 或者它就是自己那块（can-radar 的 `syncSectorTags`）。
         if (allowsExtending(c)) {
@@ -522,7 +527,7 @@ export function buildCoverage(
               boundaries,
             );
             if (!shape || shape === shapes[0]) continue;
-            label(c, boundsCenter(shape), callsign);
+            label(c, boundsCenter(shape), "fir", callsign);
           }
         }
       }
@@ -536,7 +541,7 @@ export function buildCoverage(
         for (const shape of shapes) area(c, shape, "tracon");
         // 场面席位的标牌留在机场上：Extending 到一个有进近多边形的场时，can-radar
         // 同样画那块多边形，但塔台的标牌不挪过去。
-        if (!drawn && !airport) label(c, northernmost(shapes));
+        if (!drawn && !airport) label(c, northernmost(shapes), "tracon");
         drawn = true;
       }
     }
