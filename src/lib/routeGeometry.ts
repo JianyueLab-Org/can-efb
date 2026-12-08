@@ -181,3 +181,15 @@ export function pointFeatures(points: RoutePoint[]): FeatureCollection {
       })),
   };
 }
+
+/**
+ * 计划航线上的机场代号，去重、排好序。地图上它们的名字由 `route-endpoint-labels` 写，
+ * `airport-labels` 让出来（`chartStyle.ts` 的 `buildStyle`），同一个机场不写两遍。
+ */
+export function routeAirports(points: readonly RoutePoint[]): string[] {
+  const idents = new Set<string>();
+  for (const p of points) {
+    if (p.kind === "airport" && !p.shape) idents.add(p.ident);
+  }
+  return [...idents].sort();
+}

@@ -16,9 +16,9 @@
  *
  * ## 主题切换不靠清单
  *
- * `themedProperties(theme, routeLegs)` 把 `buildStyle(theme, routeLegs)` 里每个图层的
+ * `themedProperties(theme, routeLegs, routeAirports)` 把 `buildStyle` 里每个图层的
  * filter 和每个 paint / layout 属性都列出来，`RouteMap` 逐个对比、有变化才设。计划
- * 高亮（`onRouteOf`）走同一条路。新加的图层自动跟着换主题 —— 以前
+ * 高亮（`onRouteOf`）和起降机场让名字（`routeAirports`）走同一条路。新加的图层自动跟着换主题 —— 以前
  * 是手写一份 `setPaintProperty` 清单，加层时漏登记过两次。
  *
  * ## 校验
@@ -258,6 +258,12 @@ export const ZOOM = {
   /** 机场地面（`lib/ground.ts`）。 */
   ground: GROUND_MIN_ZOOM,
 } as const;
+
+/**
+ * 航图从这一级起自己给航路点、导航台写名字。计划航线中间的点名（`route-labels`）从这一级
+ * 起不再换方位，见那一层。
+ */
+const ROUTE_LABEL_FIXED_ZOOM = Math.min(ZOOM.waypointLabels, ZOOM.vorLabels);
 
 /** 最长跑道不短于这么多米的机场算主要机场，低缩放下只画它们。 */
 export const MAJOR_AIRPORT_MIN_RUNWAY_M = 2500;
@@ -927,62 +933,33 @@ const symbolOnly = {
 };
 
 /**
- * 计划航线上的点名。参与避让，和别的标注一样在四个方位里找空位，找不到就藏，不压着
- * 别的字画。分两层摆在不同的优先级上（`buildStyle` 的顺序）：
- *
- * - `route-endpoint-labels`：起降机场，在管制、机场标注之上先放，计划的两头总写得出
- *   来；同一个机场的 `airport-labels` 因此让位，不写两遍。
- * - `route-labels`：中间的点，在机场标注之下、导航台和航路点之上，让给机场和管制。
- */
-function routePointLabels(
-  c: ColorRoles,
-  id: string,
-  airport: 0 | 1,
-): ChartLayer {
-  return {
-    id,
-    type: "symbol",
-    source: "markers",
-    filter: [
-      "all",
-      ["==", ["get", "onRoute"], 1],
-      ["==", ["get", "airport"], airport],
-    ],
-    layout: {
-      "text-field": ["get", "ident"],
-      "text-font": TEXT.font,
-      "text-size": TEXT.route,
-      "text-variable-anchor": ["top", "bottom", "right", "left"],
-      "text-radial-offset": 0.8,
-      "text-justify": "auto",
-    },
-    paint: {
-      "text-color": c.marker,
-      "text-halo-color": c.routeCasing,
-      "text-halo-width": 1.6,
-    },
-  };
-}
-
-/**
  * 建整份样式。图层顺序自下而上：
  *
  *   底图（海、陆、国界、经纬网）→ 机场地面 → 空域填充 → 空域和情报区边界 → 空域立体块
  *   → 航路 → 大洋航迹 → 计划航线 → 航线高度剖面 → 航路点 / 导航台 / 机场符号 → 全部标注
  *   → 机组高度柱 → 在线机组 → 自己的航迹 → 自己
  *
- * 标注内部自下而上是：经纬网、MORA、情报区、大洋航迹号、空域、地面、航路点、航路代号牌、
- * 导航台、计划航线中间的点、机场、跑道号、管制、计划航线的航路代号和等待航向、计划航线的
- * 起降机场。MapLibre 先放上面的，所以后者优先。
+ * 标注内部自下而上是：经纬网、MORA、情报区、大洋航迹号、空域、地面、计划航线中间的点名、
+ * 航路点、航路代号牌、导航台、机场、计划航线的起降机场、跑道号、管制、计划航线的航路代号和
+ * 等待航向。MapLibre 先放上面的，所以后者优先。
  */
-/** `routeLegs`：计划点亮的航段键，见 `onRouteOf`。 */
+/**
+ * `routeLegs`：计划点亮的航段键，见 `onRouteOf`。`routeAirports`：计划航线上的机场代号
+ * （`lib/routeGeometry.ts` 的 `routeAirports`），名字归 `route-endpoint-labels` 写。
+ */
 export function buildStyle(
   theme: Theme,
   routeLegs: readonly string[] = [],
+  routeAirports: readonly string[] = [],
 ): StyleSpecification {
   const c = COLORS[theme];
   const onRoute = onRouteOf(routeLegs);
   const halo = { "text-halo-color": c.halo, "text-halo-width": TEXT.haloWidth };
+  const routeLabelPaint = {
+    "text-color": c.marker,
+    "text-halo-color": c.routeCasing,
+    "text-halo-width": 1.6,
+  };
   const oceanicColor = [
     "match",
     ["get", "system"],
@@ -1834,6 +1811,38 @@ export function buildStyle(
       paint: { "text-color": c.textMuted, ...halo },
     },
     {
+      /* 计划航线中间的点名。参与避让，不压着别的字画。排在航图自己标点的两层（航路点、
+       * 导航台）之下：同一个点航图已经写了名字时，这一份放不下就藏，名字不写两遍；航图不
+       * 写的点（点亮航段的端点、程序点、坐标点）由这里写。
+       *
+       * 只在航图还不标点的缩放上找空位（四个方位，`labelLayout` 同款），撞上管制、机组
+       * 的字就换个方位。航图标点之后固定写在点下方：换方位会躲开航图那一份名字，等于写
+       * 两遍。 */
+      id: "route-labels",
+      type: "symbol",
+      source: "markers",
+      filter: [
+        "all",
+        ["==", ["get", "onRoute"], 1],
+        ["==", ["get", "airport"], 0],
+      ],
+      layout: {
+        "text-field": ["get", "ident"],
+        "text-font": TEXT.font,
+        "text-size": TEXT.route,
+        "text-variable-anchor": [
+          "step",
+          ["zoom"],
+          ["literal", ["top", "bottom", "right", "left"]],
+          ROUTE_LABEL_FIXED_ZOOM,
+          ["literal", ["top"]],
+        ],
+        "text-radial-offset": 0.8,
+        "text-justify": "auto",
+      },
+      paint: routeLabelPaint,
+    },
+    {
       id: "waypoint-labels",
       type: "symbol",
       source: "airwayFixes",
@@ -1905,8 +1914,6 @@ export function buildStyle(
         ...halo,
       },
     },
-    // 计划航线中间的点名，让给机场和管制（`routePointLabels`）。
-    routePointLabels(c, "route-labels", 0),
     {
       id: "airport-labels",
       type: "symbol",
@@ -1914,12 +1921,40 @@ export function buildStyle(
       minzoom: ZOOM.airportMajorLabels,
       filter: ["any", isMajor, [">=", ["zoom"], ZOOM.airportAllLabels]],
       layout: labelLayout(airportIcon(theme), airportSize, {
-        "text-field": ["get", "icao"],
+        // 计划航线的起降机场由 `route-endpoint-labels` 写，这里只占符号的位置。
+        "text-field": [
+          "case",
+          ["in", ["get", "icao"], ["literal", [...routeAirports]]],
+          "",
+          ["get", "icao"],
+        ],
         "text-size": rampCase(isMajor, TEXT.airportMajor, TEXT.airportMinor),
         "text-letter-spacing": 0.05,
         "symbol-sort-key": ["case", isMajor, 0, 1],
       }),
       paint: { "icon-opacity": 0, "text-color": c.airport, ...halo },
+    },
+    {
+      /* 计划航线的起降机场。在机场标注之上、管制之下：躲开管制的字，四个方位里找空位，
+       * 计划的两头总写得出来。`airport-labels` 不再写这几个机场（`routeAirports`），
+       * 名字不写两遍。 */
+      id: "route-endpoint-labels",
+      type: "symbol",
+      source: "markers",
+      filter: [
+        "all",
+        ["==", ["get", "onRoute"], 1],
+        ["==", ["get", "airport"], 1],
+      ],
+      layout: {
+        "text-field": ["get", "ident"],
+        "text-font": TEXT.font,
+        "text-size": TEXT.route,
+        "text-variable-anchor": ["top", "bottom", "right", "left"],
+        "text-radial-offset": 0.8,
+        "text-justify": "auto",
+      },
+      paint: routeLabelPaint,
     },
     {
       // 跑道号，写在跑道两头的入口上。
@@ -2028,8 +2063,6 @@ export function buildStyle(
         "text-halo-width": 1.2,
       },
     },
-    // 计划航线的起降机场（`routePointLabels`）。
-    routePointLabels(c, "route-endpoint-labels", 1),
 
     // ------------------------------------------------ 在线机组
     {
@@ -2185,16 +2218,17 @@ export interface ThemedProperty {
 }
 
 /**
- * 这套主题、这组计划航段下每个图层的 filter 和每个 paint / layout 属性。`RouteMap`
+ * 这套主题、这份计划下每个图层的 filter 和每个 paint / layout 属性。`RouteMap`
  * 切主题、换计划时逐个对比，有变化才设。**不维护清单**：从 `buildStyle` 直接列，新
  * 图层自动在内。
  */
 export function themedProperties(
   theme: Theme,
   routeLegs: readonly string[] = [],
+  routeAirports: readonly string[] = [],
 ): ThemedProperty[] {
   const out: ThemedProperty[] = [];
-  const style = buildStyle(theme, routeLegs) as unknown as {
+  const style = buildStyle(theme, routeLegs, routeAirports) as unknown as {
     layers: ChartLayer[];
   };
   for (const layer of style.layers) {

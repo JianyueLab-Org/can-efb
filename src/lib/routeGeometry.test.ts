@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { legKey } from "@/lib/airways";
 import {
   pointFeatures,
+  routeAirports,
   routeLines,
   type RoutePoint,
 } from "@/lib/routeGeometry";
@@ -70,6 +71,19 @@ describe("pointFeatures", () => {
       { ident: "ZSPD", airport: 1, onRoute: 0 },
       { ident: "SASAN", airport: 0, onRoute: 1 },
     ]);
+  });
+});
+
+/** 漏一个机场，那个机场的名字地图上谁都不写；多一个，`airport-labels` 白白藏掉一个别的机场。 */
+describe("routeAirports", () => {
+  test("只要机场，去重排序，几何点不算", () => {
+    expect(
+      routeAirports([
+        ...route,
+        { ident: "ZSPD", lat: 31.14, lon: 121.8, kind: "airport", shape: true },
+        { ...route[0] },
+      ]),
+    ).toEqual(["ZBAA", "ZSSS"]);
   });
 });
 

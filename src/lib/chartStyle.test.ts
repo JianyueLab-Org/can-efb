@@ -5,6 +5,7 @@
  */
 import { expect, test, describe } from "bun:test";
 import {
+  createExpression,
   featureFilter,
   validateStyleMin,
 } from "@maplibre/maplibre-gl-style-spec";
@@ -33,8 +34,13 @@ import {
 const ON = "W1|AAAAA|BBBBB";
 const OFF = "W9|BBBBB|CCCCC";
 
-const layersOf = (theme: Theme, legs: readonly string[] = [ON]) =>
-  (buildStyle(theme, legs) as unknown as { layers: ChartLayer[] }).layers;
+const layersOf = (
+  theme: Theme,
+  legs: readonly string[] = [ON],
+  airports: readonly string[] = [],
+) =>
+  (buildStyle(theme, legs, airports) as unknown as { layers: ChartLayer[] })
+    .layers;
 
 const layer = (id: string, theme: Theme = "light") => {
   const found = layersOf(theme).find((l) => l.id === id);
@@ -179,14 +185,14 @@ describe("图层顺序", () => {
       "markers",
       "grid-labels",
       "mora-labels",
+      "route-labels",
       "waypoint-labels",
       "airway-labels",
       "navaid-labels",
-      "route-labels",
       "airport-labels",
+      "route-endpoint-labels",
       "atc-labels",
       "hold-courses",
-      "route-endpoint-labels",
       "traffic-stalks",
       "traffic-caps",
       "traffic",
@@ -211,6 +217,20 @@ describe("图层顺序", () => {
     expect(loose).toEqual(["own"]);
   });
 
+  /** 航图自己给航路点、导航台写名字之后，中间的点名不再换方位：换了会躲开航图那一份，名字写两遍。 */
+  test("航图标点的缩放上，计划航线中间的点名固定写在点下方", () => {
+    const anchor = layer("route-labels").layout?.[
+      "text-variable-anchor"
+    ] as unknown[];
+    expect(anchor[0]).toBe("step");
+    expect(anchor[4]).toEqual(["literal", ["top"]]);
+    for (const id of ["waypoint-labels", "navaid-labels"]) {
+      expect(layer(id).minzoom ?? 0).toBeGreaterThanOrEqual(
+        anchor[3] as number,
+      );
+    }
+  });
+
   /** 起降机场写在 `route-endpoint-labels`，中间的点写在 `route-labels`，各写一次；面板推来的点不写。 */
   test("计划航线的点名按起降机场和中间的点分层", () => {
     const point = (onRoute: 0 | 1, airport: 0 | 1) => ({ onRoute, airport });
@@ -222,6 +242,22 @@ describe("图层顺序", () => {
       expect(shows("route-labels", zoom, point(0, 0))).toBe(false);
       expect(shows("route-endpoint-labels", zoom, point(0, 1))).toBe(false);
     }
+  });
+
+  /** 计划航线的机场由 `route-endpoint-labels` 写名字，`airport-labels` 让出来；别的机场照写。 */
+  test("起降机场的名字不写两遍", () => {
+    const field = layersOf("light", [], ["ZSSS"]).find(
+      (l) => l.id === "airport-labels",
+    )?.layout?.["text-field"];
+    const parsed = createExpression(field, "layers.airport-labels.text-field");
+    if (parsed.result !== "success") throw new Error("text-field 不合法");
+    const text = (icao: string) =>
+      parsed.value.evaluate({ zoom: 8 }, {
+        type: 1,
+        properties: { icao },
+      } as never);
+    expect(text("ZSSS")).toBe("");
+    expect(text("ZBAA")).toBe("ZBAA");
   });
 
   test("航路代号每段一个，放在段中间，套在随字拉伸的牌子里", () => {
