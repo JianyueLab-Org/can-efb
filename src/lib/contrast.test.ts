@@ -49,4 +49,39 @@ describe("facilityTextHex", () => {
     );
     expect(legibleHex("#zzzzzz", "#ffffff")).toBe("#zzzzzz");
   });
+
+  /**
+   * 两套光晕上 8 种席位的字色，逐字钉住。can-ios-kit `MapPalette.facilityTextHex` 和
+   * can-efb-mobile 地图上的管制标注必须是同一张表：改了这里，那两边一起改。
+   */
+  test("字色和 can-ios-kit 逐字相同", () => {
+    const golden: Record<string, string[]> = {
+      "#ffffff": [
+        "#76767d", // OBS
+        "#248471", // FSS
+        "#2c5ad9", // DEL
+        "#408620", // GND
+        "#d32c00", // TWR
+        "#b55f15", // APP
+        "#248471", // CTR
+        "#927201", // ATIS
+      ],
+      "#1f2327": [
+        "#8b8b93",
+        "#2ea78f",
+        "#6385e3",
+        "#4a9c25",
+        "#df6343",
+        "#ff861d",
+        "#2ea78f",
+        "#f0bc01",
+      ],
+    };
+    expect(Object.keys(golden)).toEqual([COLORS.light.halo, COLORS.dark.halo]);
+    for (const [halo, expected] of Object.entries(golden)) {
+      expect(
+        [0, 1, 2, 3, 4, 5, 6, 7].map((f) => facilityTextHex(f, halo)),
+      ).toEqual(expected);
+    }
+  });
 });

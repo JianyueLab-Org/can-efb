@@ -1,7 +1,7 @@
 /**
  * 字色对底色的对比度（WCAG 2）。地图上管制标注的字色由它从席位色推出来
- * （`lib/atc.ts` 的 `facilityTextColor`）。can-ios-kit `MapPalette.legibleHex` 是同一份，
- * 改一边就改另一边：两边的字色要逐字相同。
+ * （`lib/atc.ts` 的 `facilityTextHex`）。can-ios-kit `MapPalette.legibleHex` 是同一份，
+ * 改一边就改另一边：两边的字色要逐字相同（`contrast.test.ts` 钉着那 16 个值）。
  */
 
 /** 正常字号的 WCAG 2 下限。地图标注是 9 到 11 号字。 */
