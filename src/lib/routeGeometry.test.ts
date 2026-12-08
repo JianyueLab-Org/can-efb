@@ -72,6 +72,22 @@ describe("pointFeatures", () => {
       { ident: "SASAN", airport: 0, onRoute: 1 },
     ]);
   });
+
+  /** 标注参与避让、会换方位：同一个点写两份名字不会叠在一起，而是挨着写两遍。 */
+  test("计划里重复的点（起降同场、绕回来）只有第一次标名字", () => {
+    const features = pointFeatures([
+      { ident: "ZBAA", lat: 40.08, lon: 116.58, kind: "airport" },
+      { ...route[0], onRoute: true },
+      { ...route[2], onRoute: true },
+      { ...route[1], onRoute: true },
+      { ...route[2], onRoute: true },
+      { ...route[0], onRoute: true },
+      { ...route[0], lat: 40.1, onRoute: true },
+    ]).features;
+    expect(features.map((f) => f.properties?.onRoute)).toEqual([
+      0, 1, 1, 1, 0, 0, 1,
+    ]);
+  });
 });
 
 /** 漏一个机场，那个机场的名字地图上谁都不写；多一个，`airport-labels` 白白藏掉一个别的机场。 */

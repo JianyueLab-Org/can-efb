@@ -163,22 +163,31 @@ export function legSegment(from: RoutePoint, to: RoutePoint): RouteSegment {
 }
 
 export function pointFeatures(points: RoutePoint[]): FeatureCollection {
+  // 已经标过名字的航路点（代号 + 坐标）。计划里同一个点出现第二次（起降同场、绕回来的
+  // 航路），名字只写第一次：标注参与避让、会换方位，第二份不会叠在第一份上，而是挨着
+  // 再写一遍。
+  const named = new Set<string>();
   return {
     type: "FeatureCollection",
     features: points
       .filter((p) => !p.shape)
-      .map((p) => ({
-        type: "Feature",
-        properties: {
-          ident: p.ident,
-          airport: p.kind === "airport" ? 1 : 0,
-          // 是不是**这条航路上**的点。markers 这个 source 里同时装着航路的点和
-          // 一批彼此无关的点（比如全国机场），只有前者该被标名字 —— 给几百个机场
-          // 都标上名字就是一团糊。
-          onRoute: p.onRoute ? 1 : 0,
-        },
-        geometry: { type: "Point", coordinates: [p.lon, p.lat] },
-      })),
+      .map((p) => {
+        const key = `${p.ident}|${p.lon}|${p.lat}`;
+        const first = !named.has(key);
+        if (p.onRoute) named.add(key);
+        return {
+          type: "Feature",
+          properties: {
+            ident: p.ident,
+            airport: p.kind === "airport" ? 1 : 0,
+            // 是不是**这条航路上**、该标名字的点。markers 这个 source 里同时装着航路
+            // 的点和一批彼此无关的点（比如全国机场），只有前者该被标名字 —— 给几百个
+            // 机场都标上名字就是一团糊。同一个点只有第一次算。
+            onRoute: p.onRoute && first ? 1 : 0,
+          },
+          geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+        };
+      }),
   };
 }
 
