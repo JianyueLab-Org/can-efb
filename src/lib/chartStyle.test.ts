@@ -182,9 +182,11 @@ describe("图层顺序", () => {
       "waypoint-labels",
       "airway-labels",
       "navaid-labels",
-      "airport-labels",
-      "hold-courses",
       "route-labels",
+      "airport-labels",
+      "atc-labels",
+      "hold-courses",
+      "route-endpoint-labels",
       "traffic-stalks",
       "traffic-caps",
       "traffic",
@@ -196,8 +198,8 @@ describe("图层顺序", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
-  /** 除了自己那架和计划航线的点名，任何标注都不许压着别的标注画。 */
-  test("只有 own 和 route-labels 不参与避让", () => {
+  /** 除了自己那架，任何标注都不许压着别的标注画。计划航线的点名也参与避让。 */
+  test("只有 own 不参与避让", () => {
     const loose = layersOf("light")
       .filter(
         (l) =>
@@ -206,7 +208,20 @@ describe("图层顺序", () => {
       )
       .map((l) => l.id)
       .sort();
-    expect(loose).toEqual(["own", "route-labels"]);
+    expect(loose).toEqual(["own"]);
+  });
+
+  /** 起降机场写在 `route-endpoint-labels`，中间的点写在 `route-labels`，各写一次；面板推来的点不写。 */
+  test("计划航线的点名按起降机场和中间的点分层", () => {
+    const point = (onRoute: 0 | 1, airport: 0 | 1) => ({ onRoute, airport });
+    for (const zoom of [3, 8]) {
+      expect(shows("route-endpoint-labels", zoom, point(1, 1))).toBe(true);
+      expect(shows("route-labels", zoom, point(1, 1))).toBe(false);
+      expect(shows("route-labels", zoom, point(1, 0))).toBe(true);
+      expect(shows("route-endpoint-labels", zoom, point(1, 0))).toBe(false);
+      expect(shows("route-labels", zoom, point(0, 0))).toBe(false);
+      expect(shows("route-endpoint-labels", zoom, point(0, 1))).toBe(false);
+    }
   });
 
   test("航路代号每段一个，放在段中间，套在随字拉伸的牌子里", () => {

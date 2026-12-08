@@ -903,6 +903,44 @@ const symbolOnly = {
 };
 
 /**
+ * 计划航线上的点名。参与避让，和别的标注一样在四个方位里找空位，找不到就藏，不压着
+ * 别的字画。分两层摆在不同的优先级上（`buildStyle` 的顺序）：
+ *
+ * - `route-endpoint-labels`：起降机场，在管制、机场标注之上先放，计划的两头总写得出
+ *   来；同一个机场的 `airport-labels` 因此让位，不写两遍。
+ * - `route-labels`：中间的点，在机场标注之下、导航台和航路点之上，让给机场和管制。
+ */
+function routePointLabels(
+  c: ColorRoles,
+  id: string,
+  airport: 0 | 1,
+): ChartLayer {
+  return {
+    id,
+    type: "symbol",
+    source: "markers",
+    filter: [
+      "all",
+      ["==", ["get", "onRoute"], 1],
+      ["==", ["get", "airport"], airport],
+    ],
+    layout: {
+      "text-field": ["get", "ident"],
+      "text-font": TEXT.font,
+      "text-size": TEXT.route,
+      "text-variable-anchor": ["top", "bottom", "right", "left"],
+      "text-radial-offset": 0.8,
+      "text-justify": "auto",
+    },
+    paint: {
+      "text-color": c.marker,
+      "text-halo-color": c.routeCasing,
+      "text-halo-width": 1.6,
+    },
+  };
+}
+
+/**
  * 建整份样式。图层顺序自下而上：
  *
  *   底图（海、陆、国界、经纬网）→ 机场地面 → 空域填充 → 空域和情报区边界 → 空域立体块
@@ -910,7 +948,8 @@ const symbolOnly = {
  *   → 机组高度柱 → 在线机组 → 自己的航迹 → 自己
  *
  * 标注内部自下而上是：经纬网、MORA、情报区、大洋航迹号、空域、地面、航路点、航路代号牌、
- * 导航台、机场、跑道号、管制、计划航线。MapLibre 先放上面的，所以后者优先。
+ * 导航台、计划航线中间的点、机场、跑道号、管制、计划航线的航路代号和等待航向、计划航线的
+ * 起降机场。MapLibre 先放上面的，所以后者优先。
  */
 /** `routeLegs`：计划点亮的航段键，见 `onRouteOf`。 */
 export function buildStyle(
@@ -1842,6 +1881,8 @@ export function buildStyle(
         ...halo,
       },
     },
+    // 计划航线中间的点名，让给机场和管制（`routePointLabels`）。
+    routePointLabels(c, "route-labels", 0),
     {
       id: "airport-labels",
       type: "symbol",
@@ -1955,27 +1996,8 @@ export function buildStyle(
         "text-halo-width": 1.2,
       },
     },
-    {
-      // 计划航线上的点名。**不参与避让**：它们是用户刚算出来的航线。
-      id: "route-labels",
-      type: "symbol",
-      source: "markers",
-      filter: ["==", ["get", "onRoute"], 1],
-      layout: {
-        "text-field": ["get", "ident"],
-        "text-font": TEXT.font,
-        "text-size": TEXT.route,
-        "text-offset": [0, 0.8],
-        "text-anchor": "top",
-        "text-allow-overlap": true,
-        "text-ignore-placement": true,
-      },
-      paint: {
-        "text-color": c.marker,
-        "text-halo-color": c.routeCasing,
-        "text-halo-width": 1.6,
-      },
-    },
+    // 计划航线的起降机场（`routePointLabels`）。
+    routePointLabels(c, "route-endpoint-labels", 1),
 
     // ------------------------------------------------ 在线机组
     {
