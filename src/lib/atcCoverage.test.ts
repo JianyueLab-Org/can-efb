@@ -229,6 +229,8 @@ describe("buildCoverage — 区域", () => {
       type: "Point",
       coordinates: [120.5, 30.5],
     });
+    // 样式让它在点上居中（`isTraconLabel` 不成立）。
+    expect(labels.features[0].properties?.kind).toBe("fir");
   });
 
   test("对不上边界的不吞掉，退回画点，也不画圈", () => {
@@ -267,6 +269,8 @@ describe("buildCoverage — 进近", () => {
       type: "Point",
       coordinates: [117, 40],
     });
+    // 样式把它挂到顶点上方，边界线不穿过字。
+    expect(labels.features[0].properties?.kind).toBe("tracon");
   });
 
   test("没有进近多边形的进近：点加一个视野圈，封顶 400 海里", () => {

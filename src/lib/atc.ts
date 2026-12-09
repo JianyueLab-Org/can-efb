@@ -34,6 +34,7 @@
  */
 
 import type { DatafeedController } from "@/lib/datafeed";
+import { legibleHex } from "@/lib/contrast";
 
 /**
  * 席位颜色，键是 datafeed 的 `facility`。
@@ -58,6 +59,15 @@ export const FACILITY_COLORS: Record<number, string> = {
 
 export function facilityColor(facility: number): string {
   return FACILITY_COLORS[facility] ?? FACILITY_COLORS[0];
+}
+
+/**
+ * 写在 `background`（标注的光晕）上的席位色：同一个色相，往黑（浅底）或白（深底）挪到刚好
+ * 够 4.5:1（`lib/contrast.ts` 的 `legibleHex`）。本来就够的原样不动，所以点、线、面照用
+ * 席位色，只有地图上管制标注的字用它。can-ios-kit `MapPalette.facilityTextHex` 是同一份。
+ */
+export function facilityTextHex(facility: number, background: string): string {
+  return legibleHex(facilityColor(facility), background);
 }
 
 /**

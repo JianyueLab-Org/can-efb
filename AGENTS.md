@@ -289,7 +289,8 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 
 - ATC info 的 `Covering sector - T30` 只画那几个扇区；`Extending - ZGZU` 按同一席位后缀再对一次，FSS 不扩（`lib/atisSectors.ts`）。
 - 一个 id 有陆上、洋区两块时，`_FSS` 取洋区，其余取陆上。
-- 标注「呼号 频率」：区域在第一块边界外接框中心，进近在多边形最北顶点，扩出去的那块标扩出去的呼号（本人在线时不标）。
+- 标注「呼号 频率」：区域在第一块边界外接框中心，进近在多边形最北顶点，扩出去的那块标扩出去的呼号（本人在线时不标）。标注带 `kind`（`fir` / `tracon`）：进近的标注挂在顶点上方（`text-anchor: bottom`，上移 0.3 em），边界线从字下面走，不穿过字；区域的在点上居中。
+- 管制标注的字色是 `facilityTextHex`（`lib/atc.ts`）：席位色往黑（浅底）或白（深底）挪到刚好对光晕 4.5:1（`lib/contrast.ts` 的 `legibleHex`），本来就够的不动。点、线、面照用席位色。can-ios-kit 的 `MapPalette.facilityTextHex` 和 `CANMapLayers.atcLabels` 是同一份，改一边就改另一边。
 - 放行 / 地面 / 塔台 / 进近写了 `Extending - ZSSS`：在那个场再标一个同席位呼号的点（`ZSPD_TWR` → `ZSSS_TWR`，`ZSPD_APP` → `ZSSS_APP`），坐标取机场表；进近另外画那个场的进近多边形。三字码经 `lib/airportCodes.ts` 落到 ICAO，标牌写 ICAO；备用写法（`IsPseudo=1`）只给场面席位认。那个场已有人登着同一席位时不标。
 - ATIS（`feed.atis`，按数组认，不按 facility）画成琥珀色的点，不画范围不画圈；Extending 同上（`ZSPD_ATIS` → `ZSSS_ATIS`）。不算进管制按钮的角标数。
 
@@ -395,17 +396,17 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 
 地图的外观全部在 `src/lib/chartStyle.ts`。`RouteMap.vue` 只读它，不写颜色、线宽、门槛。
 
-| 常量 / 函数                     | 内容                                                                                      |
-| ------------------------------- | ----------------------------------------------------------------------------------------- |
-| `COLORS`                        | 浅色、夜间两套颜色，各自写全，不做反色。语义色同色相，只调明度                            |
-| `ZOOM`                          | 每类要素从哪一级出现。`useChartLayers` 的取数门槛也读它                                   |
-| `WIDTH` / `OPACITY`             | 线宽、透明度，`[缩放, 值]` 锚点                                                           |
-| `TEXT` / `ICON`                 | 字号、图标尺寸                                                                            |
-| `SHIELD`                        | 航路代号牌的字外留白                                                                      |
-| `AIRSPACE`                      | 空域平涂透明度、斜线图块参数、危险区虚线                                                  |
-| `MAJOR_AIRPORT_MIN_RUNWAY_M`    | 主要机场门槛（最长跑道，米），默认 2500                                                   |
-| `buildStyle(theme, legs)`       | 整份 MapLibre 样式；`legs` 是计划点亮的航段键                                             |
-| `themedProperties(theme, legs)` | 每个图层的 filter 和每个 paint / layout 属性；`RouteMap` 切主题、换高亮时比对后设，无清单 |
+| 常量 / 函数                               | 内容                                                                                      |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `COLORS`                                  | 浅色、夜间两套颜色，各自写全，不做反色。语义色同色相，只调明度                            |
+| `ZOOM`                                    | 每类要素从哪一级出现。`useChartLayers` 的取数门槛也读它                                   |
+| `WIDTH` / `OPACITY`                       | 线宽、透明度，`[缩放, 值]` 锚点                                                           |
+| `TEXT` / `ICON`                           | 字号、图标尺寸                                                                            |
+| `SHIELD`                                  | 航路代号牌的字外留白                                                                      |
+| `AIRSPACE`                                | 空域平涂透明度、斜线图块参数、危险区虚线                                                  |
+| `MAJOR_AIRPORT_MIN_RUNWAY_M`              | 主要机场门槛（最长跑道，米），默认 2500                                                   |
+| `buildStyle(theme, legs, airports)`       | 整份 MapLibre 样式；`legs` 是计划点亮的航段键，`airports` 是计划航线上的机场              |
+| `themedProperties(theme, legs, airports)` | 每个图层的 filter 和每个 paint / layout 属性；`RouteMap` 切主题、换计划时比对后设，无清单 |
 
 席位色（`lib/atc.ts`）和高度色带（`lib/traffic.ts`）不在 `COLORS` 里。
 
@@ -416,10 +417,24 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 航路 → 计划航线 → 航线高度剖面 → 航路点 / 导航台 / 机场符号 → 标注 → 机组高度柱 →
 在线机组 → 自己的航迹 → 自己。
 
-**标注优先级**靠图层顺序（MapLibre 先放上面的）：机场 > 导航台 > 航路代号牌 > 航
-路点 > 经纬网度数；同层内用 `symbol-sort-key`。除 `own` 和 `route-labels` 外所有标注
-参与避让。标注层带一份透明的同款图标，下面的标注绕开符号。密度由避让决定，门槛不为
-防挤往后推。
+**标注优先级**靠图层顺序（MapLibre 先放上面的）：管制 > 计划航线的起降机场 > 机场 >
+导航台 > 航路代号牌 > 航路点 > 计划航线中间的点 > 经纬网度数；同层内用
+`symbol-sort-key`。除 `own` 外所有标注参与避让。标注层带一份透明的同款图标，下面的标
+注绕开符号。密度由避让决定，门槛不为防挤往后推。
+
+**计划航线的点名**分两层，都参与避让，不压着别的字画：
+
+- 起降机场（`route-endpoint-labels`）：四个方位里找空位，躲开管制的字，计划的两头总写得
+  出来。`airport-labels` 不写这几个机场（`buildStyle` 的 `routeAirports`，由
+  `lib/routeGeometry.ts` 的 `routeAirports` 从计划航线取），名字不写两遍。
+- 中间的点（`route-labels`）：排在航路点、导航台标注之下。同一个点航图已经写了名字，这
+  一份就放不下、藏掉；航图不写的点（点亮航段的端点、程序点、坐标点）由它写。航图标点之前
+  （z5 以下）它在四个方位里找空位；从航图标点那一级（`ROUTE_LABEL_FIXED_ZOOM`）起固定写
+  在点下方 —— 换方位会躲开航图那一份名字，等于写两遍。
+
+计划里同一个点出现第二次（起降同场、绕回来的航路；代号和坐标都相同）只有第一次标名字
+（`pointFeatures` 只给第一次打 `onRoute`）：标注会换方位，第二份不会叠在第一份上，而是挨着
+再写一遍。
 
 **默认缩放门槛**（z5–6 约等于 50 NM 比例尺）：
 

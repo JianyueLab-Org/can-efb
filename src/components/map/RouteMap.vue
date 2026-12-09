@@ -73,6 +73,7 @@ import type { MapPadding } from "@/lib/panelLayout";
 import {
   pointFeatures,
   routeLines,
+  routeAirports,
   type RoutePoint,
 } from "@/lib/routeGeometry";
 import { createBasemapLoader } from "@/components/map/basemap";
@@ -466,6 +467,9 @@ function emitViewport() {
   });
 }
 
+/** 计划航线上的机场，名字归 `route-endpoint-labels`，`airport-labels` 让出来。 */
+const planAirports = computed(() => routeAirports(props.points ?? []));
+
 /**
  * 切主题、换计划高亮。**没有手写清单**：`themedProperties` 从 `buildStyle` 里把每个
  * 图层的 filter 和每个 paint / layout 属性列出来，这里逐个比对当前值，变了才设。新
@@ -478,7 +482,11 @@ function emitViewport() {
  */
 function applyStyle() {
   if (!map || !styleReady) return;
-  for (const p of themedProperties(theme(), props.litLegs ?? [])) {
+  for (const p of themedProperties(
+    theme(),
+    props.litLegs ?? [],
+    planAirports.value,
+  )) {
     if (!map.getLayer(p.layer)) continue;
     const current =
       p.kind === "filter"
@@ -946,6 +954,10 @@ watch(() => props.weatherBucket, applyWeather);
 /* 计划高亮只改样式（见 applyStyle）。`useRouteLayer` 只在点亮的那组键真变了时才换
    对象，所以按引用比。 */
 watch(() => props.litLegs, applyStyle);
+
+/* 起降机场换了，`airport-labels` 让名字的那份清单跟着换。比代号串：面板推来内容相同的
+   新数组不重设样式。 */
+watch(() => planAirports.value.join(","), applyStyle);
 
 /* 署名单独一个 watch，不跟着 render 走：它换的是控件不是图层数据，而 render 每
    次视野变化都会跑好几趟 —— 挂在那上面等于每拖一次地图就摘挂一次控件。 */
