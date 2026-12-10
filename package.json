@@ -21,10 +21,10 @@
     "lint": "bun run format:check && bun run typecheck && bun run check:i18n && bun run check:style && bun test"
   },
   "dependencies": {
-    "@astrojs/node": "^11",
+    "@astrojs/node": "^11.1.15",
     "@astrojs/vue": "^7",
     "@jianyuelab-org/can-ui": "27.9.0",
-    "astro": "^7.2.0",
+    "astro": "^7.4.14",
     "maplibre-gl": "^6.4.1",
     "vue": "^3.5.24"
   },
