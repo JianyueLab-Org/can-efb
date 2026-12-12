@@ -38,6 +38,8 @@ done
 export RCLONE_CONFIG=/dev/null
 export RCLONE_CONFIG_R2_TYPE=s3
 export RCLONE_CONFIG_R2_PROVIDER=Cloudflare
+# 上传用的 token 只有这个桶的对象权限，不能建桶；不让 rclone 先去建。
+export RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
 export RCLONE_CONFIG_R2_ENDPOINT=https://1344283b90644ea93270ebf020c5c3d6.r2.cloudflarestorage.com
 export RCLONE_CONFIG_R2_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID
 export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY
