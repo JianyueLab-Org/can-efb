@@ -1,4 +1,4 @@
-import { isIfrChart, type IfrChart } from "@/lib/ifrChart";
+import { isEnrouteChart, type EnrouteChart } from "@/lib/enrouteChart";
 
 /**
  * 地图图层偏好：哪几层开着。
@@ -25,10 +25,11 @@ export interface LayerPrefs {
    */
   airways: boolean;
   /**
-   * IFR 高空图还是低空图（`lib/ifrChart.ts`）。管航路、航路点和禁区一族画哪些。旧偏
-   * 好没有这个键：旧的 `airway: "high" | "low"` 折过来，没有就用默认值。
+   * 航图：IFR 高空、IFR 低空或 VFR（`lib/enrouteChart.ts`）。管航路、航路点、禁区一族
+   * 画哪些，VFR 还管地面底图。旧偏好没有这个键：旧的 `airway: "high" | "low"` 折过来，
+   * 没有就用默认值。
    */
-  chart: IfrChart;
+  chart: EnrouteChart;
   firs: boolean;
   mora: boolean;
   /**
@@ -128,11 +129,15 @@ export function readPrefs(
       saved.airways = saved.airway !== "off";
     }
     // 旧偏好选的是哪一层，就是哪张航图；`off` 不带层级，用默认值。
-    if (saved.chart === undefined && isIfrChart(saved.airway)) {
+    // 旧的三选一里只有 high / low 两张图，没有 vfr。
+    if (
+      saved.chart === undefined &&
+      (saved.airway === "high" || saved.airway === "low")
+    ) {
       saved.chart = saved.airway;
     }
     delete saved.airway;
-    if (!isIfrChart(saved.chart)) delete saved.chart;
+    if (!isEnrouteChart(saved.chart)) delete saved.chart;
     if (typeof saved.pinboard !== "boolean") delete saved.pinboard;
     if (typeof saved.oceanic !== "boolean") delete saved.oceanic;
     if (typeof saved.routeFocus !== "boolean") delete saved.routeFocus;
