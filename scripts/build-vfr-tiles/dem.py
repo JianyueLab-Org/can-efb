@@ -67,7 +67,10 @@ def download(work, names):
         path = out / f"{name}.tif"
         if not path.exists() or path.stat().st_size == 0:
             print(f"[{i + 1}/{len(names)}] {name}", flush=True)
-            urllib.request.urlretrieve(f"{BUCKET}/{name}/{name}.tif", path)
+            # 先写 .part 再改名：中断的运行不会留下被下次跳过的截断文件。
+            part = path.with_name(path.name + ".part")
+            urllib.request.urlretrieve(f"{BUCKET}/{name}/{name}.tif", part)
+            part.rename(path)
         paths.append(str(path))
     return paths
 

@@ -6,13 +6,14 @@
 #   scripts/build-vfr-tiles/build.sh --sample   只做台湾，几分钟，用来核对样式和流程
 #
 # 产物在 .temp/vfr-tiles/<YYYYMMDD>/，下载和中间文件在 .temp/vfr-build/（可重复使用）。
+# .temp/vfr-build/ 里已下好的文件原样复用，不会去取新版；要用最新数据重建，先删掉这个目录。
 # 所有工具经 nix 取，系统上不装任何东西。上传步骤见 deploy/tiles-loader.yaml。
 set -euo pipefail
 
 if [ -z "${IN_VFR_SHELL:-}" ]; then
   export IN_VFR_SHELL=1
   exec nix shell nixpkgs#jdk25_headless nixpkgs#osmium-tool nixpkgs#pmtiles \
-    nixpkgs#jq nixpkgs#curl nixpkgs#coreutils -c bash "$0" "$@"
+    nixpkgs#jq nixpkgs#curl nixpkgs#coreutils nixpkgs#unzip -c bash "$0" "$@"
 fi
 
 cd "$(dirname "$0")/../.."
@@ -34,24 +35,49 @@ PLANETILER_URL=https://github.com/onthegomap/planetiler/releases/download/v0.11.
 PLANETILER_HASH=sha256-75ctfORojBgv4FOZ2+vId8sj6jhGf5FFT2HJ2V+zIkg=
 JAR=$(nix store prefetch-file --json --expected-hash "$PLANETILER_HASH" "$PLANETILER_URL" | jq -r .storePath)
 
-# 下到 .part 再改名：中断的下载可续传，也不会被下次当成完整文件跳过。
+# 下到 .part，校验通过再改名：中断的下载可续传，也不会被下次当成完整文件跳过。
+# 续传可能把上游两个版本的字节拼在一起，所以改名前必须校验（第三个参数是校验函数）。
 fetch() {
-  [ -s "$1" ] && return
-  curl -fL --retry 3 -C - -o "$1.part" "$2"
-  mv "$1.part" "$1"
+  local file=$1 url=$2 check=$3
+  [ -s "$file" ] && return
+  curl -fL --retry 3 -C - -o "$file.part" "$url"
+  if ! "$check" "$file.part" "$url"; then
+    rm -f "$file.part"
+    echo "error: $url failed verification; the partial download was deleted, rerun to fetch it again" >&2
+    exit 1
+  fi
+  mv "$file.part" "$file"
+}
+
+# Geofabrik 给每个抽取发布 <url>.md5。
+check_md5() {
+  local want got
+  want=$(curl -fsSL --retry 3 "$2.md5" | cut -d' ' -f1)
+  got=$(md5sum "$1" | cut -d' ' -f1)
+  [ -n "$want" ] && [ "$want" = "$got" ] || {
+    echo "error: md5 mismatch for $2 (expected ${want:-none}, got $got)" >&2
+    return 1
+  }
+}
+
+check_zip() {
+  unzip -tq "$1" >/dev/null || {
+    echo "error: $2 is not a valid zip archive" >&2
+    return 1
+  }
 }
 
 # ---- 地面：OSM 抽取合并，海面多边形，planetiler
 PBFS=()
 for area in "${AREAS[@]}"; do
   f="$WORK/$(basename "$area")-latest.osm.pbf"
-  fetch "$f" "https://download.geofabrik.de/$area-latest.osm.pbf"
+  fetch "$f" "https://download.geofabrik.de/$area-latest.osm.pbf" check_md5
   PBFS+=("$f")
 done
 osmium merge --overwrite -o "$WORK/region.osm.pbf" "${PBFS[@]}"
 
 OCEAN="$WORK/water-polygons-split-3857.zip"
-fetch "$OCEAN" https://osmdata.openstreetmap.de/download/water-polygons-split-3857.zip
+fetch "$OCEAN" https://osmdata.openstreetmap.de/download/water-polygons-split-3857.zip check_zip
 
 java "-Xmx${PLANETILER_XMX:-8g}" -jar "$JAR" generate-custom \
   --schema="$HERE/ground.yml" \
