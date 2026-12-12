@@ -63,6 +63,16 @@ describe("NodeFileSource", () => {
       await source.close();
     }
   });
+
+  test("关掉之后不再开新句柄，读直接失败", async () => {
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, "bytes.bin");
+    writeFileSync(path, Buffer.from("0123456789"));
+    const source = new NodeFileSource(path);
+    await source.getBytes(0, 1);
+    await source.close();
+    await expect(source.getBytes(0, 1)).rejects.toThrow();
+  });
 });
 
 describe("tileResponse", () => {

@@ -56,6 +56,8 @@ export function parseTileRequest(
  */
 export class NodeFileSource implements Source {
   private handle: Promise<FileHandle> | null = null;
+  /** 关过之后不再开：被丢弃的归档上还在跑的请求不能再开出一个没人关的句柄。 */
+  private closed = false;
 
   constructor(private readonly path: string) {}
 
@@ -64,6 +66,9 @@ export class NodeFileSource implements Source {
   }
 
   private file(): Promise<FileHandle> {
+    if (this.closed) {
+      return Promise.reject(new Error(`archive closed: ${this.path}`));
+    }
     this.handle ??= open(this.path, "r").catch((error: unknown) => {
       this.handle = null;
       throw error;
@@ -73,6 +78,7 @@ export class NodeFileSource implements Source {
 
   /** 关掉打开过的句柄并忘掉它；没开过就什么都不做。线上归档常开，出错丢弃时才关。 */
   async close(): Promise<void> {
+    this.closed = true;
     const handle = this.handle;
     this.handle = null;
     if (handle) await (await handle).close();
