@@ -35,16 +35,16 @@
 
 ## 3. 服务
 
-- 路由 `src/pages/tiles/[set]/[z]/[x]/[y].ts`，`set` 形如 `ground@20261212` / `dem@20261212`。
-  - 用 `pmtiles` 库读 `<VFR_TILES_DIR>/<版本>/vfr-<name>.pmtiles`（`VFR_TILES_DIR` 默认 `/data/tiles`），文件源是自写的 Node 文件句柄，进程内复用。
+- Cloudflare Worker `can-efb-tiles`（`workers/tiles/`），路由 `efb.ceruleanavi.net/tiles/*`，地址 `/tiles/<set>/z/x/y`，`set` 形如 `ground@20261212` / `dem@20261212`。请求不到 app 的 Pod。
+  - 用 `pmtiles` 库读 R2 桶 `can-efb-tiles`（绑定 `TILES`）里的 `<版本>/vfr-<name>.pmtiles`，`Source` 是按范围读 R2 对象（`get(key, { range })`），`PMTiles` 实例按对象键在 isolate 里复用，读出错就丢掉。
   - `name` 只认 `ground`、`dem`，版本是八位数字，`z` 0–11，`x`/`y` 在 `0..2^z-1` 内；否则 400。
   - 有瓦片回 200，`Cache-Control: public, max-age=31536000, immutable`，矢量带 `Content-Type: application/x-protobuf`，栅格 `image/png`。
   - 文件里没有这块回 404，同样长缓存。MapLibre 把瓦片的 404 当成没有数据；204 的空响应会被解成 1×1 的图，对 raster-dem 是错的高程。
-  - 文件不存在回 503，`Cache-Control: no-store`：地图收到 `error` 事件，挂失败提示。
-- `/tiles/` 加进 `isUnguarded()`：公开数据，不问会话。响应不可变；Cloudflare 只在 zone 上有一条 Cache Rule（`efb.ceruleanavi.net` 下 `/tiles/` 开头的路径，认源站 `Cache-Control`）时才缓存，没有它每块没缓存的瓦片都打到 Pod。
-- 地图用哪个版本来自环境变量 `VFR_TILES_VERSION`，SSR 把它交给地图。路由不读它：卷上留着的旧版本照样能取，滚动部署期间老页面不断图。换数据 = 上传新版本目录 + 改这个变量。
-- `deploy/k8s.yaml`：Longhorn RWX PVC `can-efb-tiles`，两个副本都以 `readOnly` 挂到 `/data/tiles`。
-- 上传：`deploy/tiles-loader.yaml` 开头的步骤 —— loader Pod 读写挂载同一 PVC，`kubectl cp` 进 `/data/tiles/.incoming-<版本>`，核对大小后 `mv` 成 `/data/tiles/<版本>`（目标已存在就停），确认 Cache Rule，改 `VFR_TILES_VERSION`，CI 部署。Pod 留着（`sleep infinity`）到下一次换数据。
+  - 对象不存在回 503，`Cache-Control: no-store`：地图收到 `error` 事件，挂失败提示。
+  - 缓存：Worker 在 Cloudflare 缓存之前运行，不需要 Cache Rule。它按请求 URL 查 Cache API（`caches.default`），命中直接回；200 和 404 放进去。Free 套餐下每个瓦片请求（命中缓存的也算）都计一次 Worker 调用，每天 10 万次封顶。
+- 地图用哪个版本来自 app 的环境变量 `VFR_TILES_VERSION`，SSR 把它交给地图。Worker 不读它：桶里留着的旧版本照样能取，滚动部署期间老页面不断图。换数据 = 上传新版本目录 + 改这个变量。
+- 上传：`scripts/build-vfr-tiles/upload.sh <版本>`，rclone 经 nix 走 R2 的 S3 API（凭据 `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` 只在环境变量里），传进 `can-efb-tiles/<版本>/`，桶里已有这个版本就停，传完核对远端大小；再改 `VFR_TILES_VERSION`，CI 部署。
+- 部署：`.github/workflows/deploy.yml` 的 `tiles` 任务，push 到 main 过了 check 就 `wrangler deploy`，仓库 secret `CLOUDFLARE_API_TOKEN`。
 
 ## 4. 地图
 

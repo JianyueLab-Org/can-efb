@@ -26,6 +26,7 @@ commit 指针 —— 根仓库只记录指针，指向一个没推过的 SHA 会
 一步：**一个 Secret 都没有**。can-dev 要注册 OAuth 应用、要 client secret 和
 session secret；这个站不参与 OAuth，会话由 can-api 签在父域上，它只负责把
 cookie 转发回去。哪天有人要在这里加 Secret，先确认那件事不能靠转发 cookie 完成。
+（CI 的仓库 secret `CLOUDFLARE_API_TOKEN` 只给部署瓦片 Worker 用，app 拿不到，见「VFR 地面瓦片」。）
 
 Unsafe proxy requests require `Origin` to equal `PUBLIC_ORIGIN`.
 Missing, `null`, and foreign origins return 403 `bad_origin` before forwarding.
@@ -218,12 +219,12 @@ can-ui 的 `NotFound`。
 `remainingMaxAge`、`withMaxAge`）。连不上回 502。
 OpenWeather 的 key 在 can-api（`OPENWEATHER_API_KEY`），这个站仍然一个 Secret 都没有。
 
-**VFR 地面瓦片不经 can-api。** `/tiles/<ground|dem>@<版本>/z/x/y`（`src/pages/tiles/…`，规则在
-`src/server/tiles.ts`）从只读卷 `/data/tiles/<版本>/vfr-<name>.pmtiles` 读。地址带版本，瓦片是不可变的，
-`immutable` 长缓存。Cloudflare 只在 zone 上有一条 Cache Rule（`efb.ceruleanavi.net` 下 `/tiles/` 开头的路径，
-认源站 `Cache-Control`）时才缓存；没有它，每块没缓存的瓦片都打到 Pod。文件里没有的块回 404（MapLibre
-当成没有数据），文件不在回 503。
-地图用哪个版本由 `VFR_TILES_VERSION` 决定，路由不读它：卷上的旧版本照样能取。
+**VFR 地面瓦片不经 can-api，也不经这个 app。** `efb.ceruleanavi.net/tiles/<ground|dem>@<版本>/z/x/y`
+由 Cloudflare Worker `can-efb-tiles`（`workers/tiles/`）在边缘应答，请求到不了 Pod。它从 R2 桶
+`can-efb-tiles` 的 `<版本>/vfr-<name>.pmtiles` 按范围读。地址带版本，瓦片是不可变的，`immutable` 长缓存，
+Worker 把 200 和 404 按 URL 放进 Cache API。文件里没有的块回 404（MapLibre 当成没有数据），地址不合法回 400，
+对象不在回 503（`no-store`）。
+地图用哪个版本由 `VFR_TILES_VERSION` 决定，Worker 不读它：桶里的旧版本照样能取。
 
 **浏览器打 `/api/db/*` 一律走 `lib/naip.ts` 的 `dbFetch`。** 设置页「显示受限汇编（NAIP）」
 （3 级起才显示）是全站一个开关，**默认关**，存 localStorage，只有明确存了 `"0"` 才
@@ -238,11 +239,11 @@ OpenWeather 的 key 在 can-api（`OPENWEATHER_API_KEY`），这个站仍然一�
 **整站要登录，没有 PROTECTED_PREFIXES 那样一份清单** —— 清单的意义在于区分公开
 页和受保护页，而 EFB 只有一页公开的：`/404`（`src/server/publicRoute.ts` 的 `isPublicRoute`）。
 匿名访问时它照常渲染、不回 503。它是 can-ui 的 `NotFound`，`AppLayout` 用 `bare`，不论
-有没有会话都没有面板和地图；状态码由页面设成 404。退出登录是 `afterSignOut="reload"`。另有四条完全不问会话，写在 `isUnguarded()` 里：
+有没有会话都没有面板和地图；状态码由页面设成 404。退出登录是 `afterSignOut="reload"`。另有三条完全不问会话，写在 `isUnguarded()` 里：
 `/api/*`（自己有白名单，而且调用方要状态码不要 302）、`/healthz`（探活必须能
 在 can-api 挂掉时照样回 200，否则上游一抖 kubelet 就把这边的 Pod 一起滚掉）、
-`/health`（给外部可用性监控：探 can-api 的 `/health`，失败回 503，结果缓存 10 秒；不给探针用）和
-`/tiles/`（公开的 OSM 和地形数据）。
+`/health`（给外部可用性监控：探 can-api 的 `/health`，失败回 503，结果缓存 10 秒；不给探针用）。
+`/tiles/` 不在其中：Worker 在边缘应答，到不了中间件。
 
 **没登录就跳 can-web 的登录页，现在会带上 callbackUrl。** 这一段以前写的是「不
 带」，理由是 can-web 的 `/signin` 只接受站内绝对路径（一道防开放重定向的检查），
@@ -1024,12 +1025,19 @@ FlightPlan、Airports、AirportDetail、AirportCharts、ProcedurePicker、RouteG
   （Copernicus GLO-90，terrarium PNG，z0–9）、`manifest.json`。
 - 图层名和 `kind` 取值写在 `scripts/build-vfr-tiles/ground.yml`，和 `chartStyle.ts` 的 `vfr-*` 图层一一对应，
   改一边就改另一边。
-- 上传：`deploy/tiles-loader.yaml` 开头的步骤。先拷进 `/data/tiles/.incoming-<版本>`，核对大小后
-  `mv` 成 `/data/tiles/<版本>`（目标已存在就停），再改 `deploy/k8s.yaml` 的 `VFR_TILES_VERSION`。
-- 边缘缓存：Cloudflare zone 上要有一条 Cache Rule，`efb.ceruleanavi.net` 下 `/tiles/` 开头的路径可缓存、
-  认源站 `Cache-Control`。没有它 Cloudflare 不缓存瓦片，每块没缓存的瓦片都打到 Pod。第一次改
-  `VFR_TILES_VERSION` 之前确认它在。
-- 本地看：`VFR_TILES_DIR="$PWD/.temp/vfr-tiles" VFR_TILES_VERSION=<版本> bun run dev`。
+- 上传：`R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… scripts/build-vfr-tiles/upload.sh <版本>`（rclone 经 nix，
+  走 R2 的 S3 API，凭据只在环境变量里）。传进 R2 桶 `can-efb-tiles/<版本>/`，桶里已有这个版本就停，
+  传完核对远端大小。再改 `deploy/k8s.yaml` 的 `VFR_TILES_VERSION`，推到 main。
+- 服务：Worker `can-efb-tiles`（`workers/tiles/`，`wrangler.toml` 里是路由 `efb.ceruleanavi.net/tiles/*` 和
+  R2 绑定 `TILES`）。规则在 `workers/tiles/src/tiles.ts`，地址解析在 `request.ts`，测试跟着 `bun test` 跑，
+  类型检查是 `bun run typecheck` 的最后一步（`tsc -p workers/tiles`）。
+- 部署：`.github/workflows/deploy.yml` 的 `tiles` 任务，push 到 main 过了 check 就
+  `bunx wrangler deploy --config workers/tiles/wrangler.toml`。要仓库 secret `CLOUDFLARE_API_TOKEN`
+  （能改这个账号的 Workers 脚本、`ceruleanavi.net` 的 Workers 路由、读 R2）。
+- 缓存和额度：Worker 在 Cloudflare 缓存之前运行，不需要 Cache Rule；它自己按 URL 缓存每块瓦片。
+  Free 套餐下每个瓦片请求都算一次 Worker 调用（命中 Cache API 的也算），每天 10 万次封顶。
+- 本地看：瓦片不在本地 dev 服务器上。`bunx wrangler dev --config workers/tiles/wrangler.toml --remote`
+  对着 R2 起 Worker。
 - 署名：VFR 图上挂 OSM 和 Copernicus（`VFR_ATTRIBUTION`），是许可条款。
 
 ## 命令
@@ -1046,7 +1054,7 @@ bun run build
 PUBLIC_ORIGIN=http://localhost:4324 bun run preview   # 预览构建产物，前缀别省
 ```
 
-**这个站有测试，都在 `src/lib/*.test.ts` 和 `src/server/*.test.ts`**（`bun test`，
+**这个站有测试，都在 `src/lib/*.test.ts`、`src/server/*.test.ts` 和 `workers/tiles/src/*.test.ts`**（`bun test`，
 零新依赖，只多一个 `@types/bun` 让 `astro check` 认得 `bun:test`）。第一个是
 `src/lib/atc.test.ts`，下面拿它说明判据。
 
