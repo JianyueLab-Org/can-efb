@@ -20,40 +20,40 @@
 
 ## 2. 地面数据（离线生成）
 
-脚本 `scripts/build-vfr-tiles/`，经 `nix run` / `nix shell` 跑 planetiler、GDAL 和 pmtiles CLI，系统上不装任何东西；中间文件放仓库的 `.temp/`。
+脚本 `scripts/build-vfr-tiles/`，经 `nix shell` 跑 osmium、GDAL、pmtiles CLI 和 JDK 21；planetiler 不在 nixpkgs 里，用按哈希钉死的发布版 jar（`nix store prefetch-file`）。系统上不装任何东西；中间文件放仓库的 `.temp/`。
 
-- 范围：55–180E / 20S–70N，z0–11。与 `scripts/build-basemap.mjs` 的裁剪框一致。
-- `vfr-ground.pmtiles`（矢量，planetiler + OSM 区域抽取）。层：
+- 范围：55–180E / 20S–70N。与 `scripts/build-basemap.mjs` 的裁剪框一致。
+- `vfr-ground.pmtiles`（矢量，z0–11，planetiler + Geofabrik 的 asia、russia、australia-oceania 合并抽取；海面来自 osmdata 的 water polygons）。层：
   - `water`（海、湖、河面）、`waterway`（河流线）
   - `landcover`（森林、城区）
   - `road`（motorway、trunk、primary）、`rail`
   - `place`（city、town；`name`、`name:en`）
   - `aeroway`（机场面）、`power`（输电线）
-- `vfr-dem.pmtiles`（栅格，terrarium 编码，Copernicus GLO-90 → `gdal` 重投影切片 → webp）。
-- 输出 `manifest.json`：每个文件的版本号（构建日期）、大小、缩放范围、边界、来源和许可。
+- `vfr-dem.pmtiles`（栅格，z0–9，terrarium 编码 PNG；Copernicus GLO-90 → GDAL 重投影 → 逐块编码）。terrarium 要无损，所以不用 webp；z9 以上由 MapLibre 放大。全是海的块不写。
+- 输出 `manifest.json`：版本号（构建日期）、每个文件的大小、缩放范围、边界、来源和许可。
 - 预计合计 1–3 GB，以实测为准。
 
 ## 3. 服务
 
 - 路由 `src/pages/tiles/[set]/[z]/[x]/[y].ts`，`set` 形如 `ground@20261212` / `dem@20261212`。
-  - 用 `pmtiles` 库的文件源读 `/data/tiles/<name>.pmtiles`，进程内复用打开的句柄。
-  - `name` 只认 manifest 里的两个；版本不符回 404。`z` 0–11，`x`/`y` 在 `0..2^z-1` 内，否则 400。
-  - 有瓦片回 200，`Cache-Control: public, max-age=31536000, immutable`，矢量带 `Content-Type: application/x-protobuf`，栅格 `image/webp`。
-  - 文件里没有这块回 204（空海面），同样长缓存。
-  - 文件不存在回 404，`Cache-Control: no-store`。
+  - 用 `pmtiles` 库读 `<VFR_TILES_DIR>/<版本>/vfr-<name>.pmtiles`（`VFR_TILES_DIR` 默认 `/data/tiles`），文件源是自写的 Node 文件句柄，进程内复用。
+  - `name` 只认 `ground`、`dem`，版本是八位数字，`z` 0–11，`x`/`y` 在 `0..2^z-1` 内；否则 400。
+  - 有瓦片回 200，`Cache-Control: public, max-age=31536000, immutable`，矢量带 `Content-Type: application/x-protobuf`，栅格 `image/png`。
+  - 文件里没有这块回 404，同样长缓存。MapLibre 把瓦片的 404 当成没有数据；204 的空响应会被解成 1×1 的图，对 raster-dem 是错的高程。
+  - 文件不存在回 503，`Cache-Control: no-store`：地图收到 `error` 事件，挂失败提示。
 - `/tiles/` 加进 `isUnguarded()`：公开数据，不问会话，可由 Cloudflare 边缘缓存。
-- 版本号来自环境变量 `VFR_TILES_VERSION`，SSR 把它交给地图；换数据 = 上传新文件 + 改这个变量。
+- 地图用哪个版本来自环境变量 `VFR_TILES_VERSION`，SSR 把它交给地图。路由不读它：卷上留着的旧版本照样能取，滚动部署期间老页面不断图。换数据 = 上传新版本目录 + 改这个变量。
 - `deploy/k8s.yaml`：Longhorn RWX PVC `can-efb-tiles`，两个副本都以 `readOnly` 挂到 `/data/tiles`。
 - 上传：AGENTS.md 写一段步骤 —— 临时 uploader Pod 读写挂载同一 PVC，`kubectl cp` 进去，删 Pod，改 `VFR_TILES_VERSION`，CI 部署。
 
 ## 4. 地图
 
-- `RouteMap` 在 VFR 时加两个源：`vfr-ground`（vector）和 `vfr-dem`（raster-dem，`encoding: "terrarium"`）；离开 VFR 时移除。
+- 两个源 `vfr-ground`（vector）和 `vfr-dem`（raster-dem，`encoding: "terrarium"`，`maxzoom: 9`）和它们的图层写在 `buildStyle` 里，和降水层一样默认 `visibility: none`；`RouteMap` 在 VFR 时设成可见。隐藏的源 MapLibre 不取瓦片。
 - 层顺序：陆地底色 → 高度着色（color-relief）→ 晕渲（hillshade）→ landcover → water / waterway → rail / road / power → aeroway → place 标注 → 现有空域、导航台、机场、计划层。
-- 日 / 夜两套配色，取自 can-ui 的令牌，跟主题切换。
-- 地名用 `localIdeographFontFamily` 渲染中日韩字形；站内字形包不扩充。
-- 署名追加 OpenStreetMap contributors 和 Copernicus DEM。
-- 瓦片取失败（404 或网络）时，用 `useLayerNotice` 挂一条「地面底图没取到」，带重试；VFR 其余部分照常。
+- 日 / 夜两套配色写在 `chartStyle.ts` 的 `COLORS` 里，跟主题切换（`themedProperties`）。
+- 地名用地图已设的 `localIdeographFontFamily` 渲染中日韩字形；站内字形包不扩充。
+- VFR 时署名追加 OpenStreetMap contributors 和 Copernicus DEM。
+- 瓦片取失败（503、400 或网络）时，用 `useLayerNotice` 挂一条「地面底图没取到」（图层 id `ground`），带重试；离开 VFR 时清掉。VFR 其余部分照常。
 
 ## 5. 文档
 
@@ -64,7 +64,7 @@
 - 单元测试：
   - `mapPrefs`：三个值读写，旧偏好折算。
   - `enrouteChart`：VFR 的空域筛选与 LOW 一致。
-  - 瓦片路由：参数校验（400）、未知集合和版本（404）、缓存头、空块 204。
+  - 瓦片路由：参数校验（400）、文件缺失（503）、缓存头、空块 404。
 - `bun run lint && bun run build && bun test`。
 - 构建脚本输出的 manifest 核对大小、缩放和边界。
 - 浏览器：ZBAA、ZSSS、RJTT 附近 z8–11，以及 z5 全区，日 / 夜主题各看一遍；HIGH / LOW 下确认没有 `/tiles/` 请求。
