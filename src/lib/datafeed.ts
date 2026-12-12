@@ -30,6 +30,8 @@
  */
 
 import type { Feature, FeatureCollection } from "geojson";
+import { distanceNm } from "@/lib/geo";
+import { isOnGround } from "@/lib/traffic";
 
 /** can-fsd 自己的 HTTP 监听（`:20350`）发布在这个域下。 */
 const FSD_ORIGIN = "https://data.ceruleanavi.net";
@@ -282,6 +284,8 @@ export function toTrafficPoints(
   bandOf: (altitude: number | null | undefined) => number,
   onGroundOf: (groundspeed: number | null | undefined) => boolean,
   levelOf: (altitude: number | null | undefined) => string,
+  // 自己的位置。给了就算每架到自己的大圆海里数（`near`），标注按它排先后。
+  ownAt?: { lat: number; lon: number } | null,
 ): FeatureCollection {
   const features: Feature[] = [];
   for (const p of feed?.pilots ?? []) {
@@ -303,6 +307,10 @@ export function toTrafficPoints(
         level: levelOf(p.altitude),
         // 倾斜视角的高度柱用（`lib/extrude.ts`）。取整到百英尺，理由同 toOwnPoint。
         altitude: Math.round((p.altitude ?? 0) / 100) * 100,
+        // 离自己多少海里；不知道自己在哪时全是 0（标注退回原来的先后）。
+        near: ownAt
+          ? distanceNm([ownAt.lat, ownAt.lon], [p.latitude!, p.longitude!])
+          : 0,
       },
       // 上面 `hasPosition` 已经确认过两个都是有限数，这里的 `!` 是给编译器
       // 的，不是一次赌博。
@@ -346,6 +354,8 @@ export function toOwnPoint(pilot: DatafeedPilot | null): FeatureCollection {
           // 的两个数字，缺了写 0 比让整个要素消失合理。
           altitude: Math.round((pilot.altitude ?? 0) / 100) * 100,
           groundspeed: Math.round(pilot.groundspeed ?? 0),
+          // 地面上不画航向楔。判法和机组那层同一个（`isOnGround`）。
+          onGround: isOnGround(pilot.groundspeed) ? 1 : 0,
         },
         geometry: {
           type: "Point",

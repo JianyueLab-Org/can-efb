@@ -60,6 +60,7 @@ import {
   type OceanicSystem,
 } from "@/lib/oceanic";
 import {
+  ATC_STATION_LAYERS,
   buildStyle,
   EXTRUDE,
   EXTRUSION_LAYERS,
@@ -68,6 +69,7 @@ import {
 } from "@/lib/chartStyle";
 import { metersPerPixel, routeProfile, trafficColumns } from "@/lib/extrude";
 import { registerChartIcons } from "@/lib/chartIcons";
+import { addAtcImage } from "@/components/map/atcTagImage";
 import type { MapFocus } from "@/lib/mapBus";
 import type { MapPadding } from "@/lib/panelLayout";
 import {
@@ -137,17 +139,11 @@ const emit = defineEmits<{
 }>();
 
 /**
- * 点得中的图层，上面的先认：飞机（自己那架、别人的、它们的标注），然后是管制的
- * 点、点的标注、范围的标注、范围本身。范围圈不在里面 —— can-radar 的圈也不接点
- * 击，它只是"大概在这一带"。
+ * 点得中的图层，上面的先认：飞机（自己那架、别人的、它们的标注），然后是管制
+ * （`ATC_STATION_LAYERS`：机场标牌、点、点的标注、范围的标注、范围本身）。
  */
 const PILOT_LAYERS = ["own", "traffic", "traffic-labels"];
-const STATION_LAYERS = [
-  "atc",
-  "atc-labels",
-  "atc-area-labels",
-  "atc-area-fill",
-];
+const STATION_LAYERS: readonly string[] = ATC_STATION_LAYERS;
 
 function selectionAt(point: { x: number; y: number }): MapSelection | null {
   if (!map) return null;
@@ -313,8 +309,8 @@ const props = defineProps<{
   /** 其余在线航班。自己那架**不在**这里，见 own。 */
   traffic?: FeatureCollection | null;
   /**
-   * 在线管制席位里**画成点**的那些：放行 / 地面 / 塔台，外加没能对上边界的。
-   * 属性里带 `callsign`、`frequency`、`facility`。
+   * 在线管制席位里**画成点**的那些：没并进机场标牌、也没能对上任何范围的（多半是
+   * 没有进近多边形的进近）。属性里带 `callsign`、`frequency`、`facility`。
    */
   atc?: FeatureCollection | null;
   /**
@@ -325,8 +321,10 @@ const props = defineProps<{
    * `lib/atcCoverage.ts`。`kind` 是 `fir` / `tracon` / `ring`。
    */
   atcAreas?: FeatureCollection | null;
-  /** 上面那些范围的标注点，`label` 是「呼号 频率」。 */
+  /** 上面那些范围的标注点，`label` 是扇区名、「扇区 APP」或情报区代号（`kind`）。 */
   atcLabels?: FeatureCollection | null;
+  /** 机场标牌（`lib/atcTags.ts`）：一个场一个点，`icao`、`mask`、`station`。 */
+  atcTags?: FeatureCollection | null;
   /** 自己那架飞机，至多一个要素。 */
   own?: FeatureCollection | null;
   /** 自己这次会话的航迹，一条线（`lib/ownTrack.ts`）。 */
@@ -608,6 +606,7 @@ function render() {
   setSource("traffic", props.traffic);
   setSource("atcAreas", props.atcAreas);
   setSource("atcLabels", props.atcLabels);
+  setSource("atcTags", props.atcTags);
   setSource("atc", props.atc);
   setSource("ownTrack", props.ownTrack);
   setSource("own", props.own);
@@ -844,6 +843,12 @@ onMounted(() => {
     "bottom-right",
   );
 
+  /* 管制标牌按名字现画（`atcTagImage.ts`）。走 resolver 而不是 `styleimagemissing`：
+   * MapLibre 6 的那个事件不回填这一次请求，首次布局里标牌是空的，要等下一次重排才出
+   * 现；resolver 画完的图当场交给这一次布局。resolver 没加图时 MapLibre 再发事件。 */
+  map.setMissingStyleImageResolver(async (id) => {
+    if (map) addAtcImage(map, id);
+  });
   /* 符号在 `load` 之前就可能被要（瓦片先于 load 解析），缺了就当场补上。
    * `registerChartIcons` 跳过已注册的，重复调无害。 */
   map.on("styleimagemissing", () => {
@@ -937,6 +942,7 @@ watch(
     props.atc,
     props.atcAreas,
     props.atcLabels,
+    props.atcTags,
     props.ownTrack,
     props.own,
     props.cruiseFt,

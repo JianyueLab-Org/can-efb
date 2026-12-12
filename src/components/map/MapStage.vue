@@ -299,6 +299,7 @@ const {
   atc,
   atcAreas,
   atcLabels,
+  atcTags,
   selected,
   selectedPilot,
   own,
@@ -700,6 +701,7 @@ onBeforeUnmount(() => {
       :atc="atc"
       :atc-areas="atcAreas"
       :atc-labels="atcLabels"
+      :atc-tags="atcTags"
       :own="own"
       :own-track="ownTrack"
       :airspaces="airspaces"

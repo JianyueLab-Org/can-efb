@@ -135,12 +135,14 @@ export function useTrafficLayer(options: {
   /* 下面这些要素集合和按呼号 / CID 的表都是**整份换掉**、从不就地改的，所以用
      `shallowRef`：一轮几百架飞机的要素，深层代理只是白白给每个坐标数组包一层。 */
   const traffic = shallowRef<FeatureCollection | null>(null);
-  /** 场面席位（放行/地面/塔台），外加没能对上任何范围的那些。画成点。 */
+  /** 没并进机场标牌、也没能对上任何范围的席位（多半是没有进近多边形的进近）。画成点。 */
   const atc = shallowRef<FeatureCollection | null>(null);
   /** 区域 / FSS / 进近管的那片空域，和进近的范围圈。`lib/atcCoverage.ts`。 */
   const atcAreas = shallowRef<FeatureCollection | null>(null);
-  /** 范围的标注点，「呼号 频率」。 */
+  /** 范围的标注点：扇区名、「扇区 APP」、情报区代号。 */
   const atcLabels = shallowRef<FeatureCollection | null>(null);
+  /** 机场标牌：场面席位和 ATIS，一个场一张（`lib/atcTags.ts`）。 */
+  const atcTags = shallowRef<FeatureCollection | null>(null);
   /**
    * 这一轮在线的席位，按呼号。点地图上的席位时从这里取详情（can-radar 的
    * `RadarDetails`）；ATIS 按它来自哪个数组记，不按 facility。
@@ -208,6 +210,7 @@ export function useTrafficLayer(options: {
     tracons: unknown;
     areas: FeatureCollection;
     labels: FeatureCollection;
+    tags: FeatureCollection;
     atc: FeatureCollection;
   } | null = null;
 
@@ -236,15 +239,18 @@ export function useTrafficLayer(options: {
       /* 两层各自按自己的开关算。**取数只有一次** —— datafeed 是一份文档，管制和机组
          都在里面，分两次取才是浪费。关着的那层不去算要素，省的是 CPU 不是流量。 */
       if (showTraffic.value) {
+        const mine = ownPilot(feed, cid);
         traffic.value = toTrafficPoints(
           feed,
           cid,
           altitudeBand,
           isOnGround,
           flightLevel,
+          mine && hasPosition(mine)
+            ? { lat: mine.latitude!, lon: mine.longitude! }
+            : null,
         );
         pilots.value = new Map(feed.pilots.map((p) => [p.cid, p]));
-        const mine = ownPilot(feed, cid);
         own.value = toOwnPoint(mine);
         // 「定位到我」那颗按钮要有一个真的坐标才有意义。刚连上、还没发过位置包
         // 的时候 datafeed 里没有经纬度（见 `lib/datafeed.ts` 的 `DatafeedPilot`），
@@ -270,11 +276,11 @@ export function useTrafficLayer(options: {
       }
 
       const controllers = onlineControllers(feed);
-      // ATIS 也上图（琥珀色的点），但不算进角标的席位数：它不是能呼叫的席位。
+      // ATIS 也上图（机场标牌的 A 格），但不算进角标的席位数：它不是能呼叫的席位。
       const atis = onlineAtis(feed);
 
-      /* 区域、FSS、进近画**范围**，场面席位画点。判据整个照 can-radar，见
-         `lib/atcCoverage.ts`。
+      /* 区域、FSS、进近画**范围**，场面席位和 ATIS 并进机场标牌。判据整个照
+         can-radar，见 `lib/atcCoverage.ts`。
 
          几何**按需现取**，和边界图层开不开无关：这一层默认是开的，而边界那一层可以
          关掉。进近多边形只在用得上时才取。 */
@@ -282,7 +288,8 @@ export function useTrafficLayer(options: {
       const tracons = wantsTracons(controllers)
         ? await loadTraconIndex()
         : traconIndex;
-      // 机场坐标和三字码表只给场面席位的 Extending 用，没人写 Extending 就不取。
+      // 机场坐标和三字码表给机场标牌定位，和场面席位 / 进近的 Extending 用；只有区域在线
+      // 时不取。
       if (wantsAirportCoords(controllers, atis)) {
         await Promise.all([loadAirportCoords(), loadAirportCodes()]);
       }
@@ -316,6 +323,7 @@ export function useTrafficLayer(options: {
           tracons,
           areas: coverage.areas,
           labels: coverage.labels,
+          tags: coverage.tags,
           atc: {
             ...points,
             features: [...points.features, ...coverage.extended.features],
@@ -324,6 +332,7 @@ export function useTrafficLayer(options: {
       }
       atcAreas.value = coverageMemo.areas;
       atcLabels.value = coverageMemo.labels;
+      atcTags.value = coverageMemo.tags;
       const next = new Map<
         string,
         { station: DatafeedController; isAtis: boolean }
@@ -332,7 +341,7 @@ export function useTrafficLayer(options: {
         next.set(c.callsign, { station: c, isAtis: false });
       for (const a of atis) next.set(a.callsign, { station: a, isAtis: true });
       stations.value = next;
-      // 点这一层留给场面席位，外加**没能对上任何范围的那些** —— 它们不该从图上消失。
+      // 点这一层留给**没能对上任何范围的那些** —— 它们不该从图上消失。
       atc.value = coverageMemo.atc;
       atcCount.value = controllers.length;
     } catch (error) {
@@ -350,6 +359,7 @@ export function useTrafficLayer(options: {
     atc.value = null;
     atcAreas.value = null;
     atcLabels.value = null;
+    atcTags.value = null;
     stations.value = new Map();
     if (selection.value?.kind === "atc") selection.value = null;
     atcCount.value = 0;
@@ -464,6 +474,7 @@ export function useTrafficLayer(options: {
     atc,
     atcAreas,
     atcLabels,
+    atcTags,
     selection,
     selected,
     selectedPilot,
