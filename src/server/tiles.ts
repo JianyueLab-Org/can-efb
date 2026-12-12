@@ -3,7 +3,7 @@
  *
  * 归档在 `<VFR_TILES_DIR>/<版本>/vfr-<name>.pmtiles`，由 `scripts/build-vfr-tiles/`
  * 生成、经 `deploy/tiles-loader.yaml` 灌进卷里。版本写在地址里，所以每块瓦片都
- * 是不可变的，长缓存。
+ * 是不可变的，长缓存（`immutable`）。
  *
  * 状态码：
  * - 200：有这块。
@@ -88,27 +88,33 @@ export class NodeFileSource implements Source {
   }
 }
 
-/** 打开过的归档，按路径复用：头和目录 PMTiles 自己缓存着。 */
-const archives = new Map<
-  string,
-  { pmtiles: PMTiles; source: NodeFileSource }
->();
+export interface ArchiveEntry {
+  pmtiles: PMTiles;
+  source: NodeFileSource;
+}
 
-function archive(path: string): PMTiles {
+/** 打开过的归档，按路径复用：头和目录 PMTiles 自己缓存着。 */
+const archives = new Map<string, ArchiveEntry>();
+
+/** 这个路径的归档条目，没有就新建一份。 */
+export function archiveEntry(path: string): ArchiveEntry {
   let a = archives.get(path);
   if (!a) {
     const source = new NodeFileSource(path);
     a = { pmtiles: new PMTiles(source), source };
     archives.set(path, a);
   }
-  return a.pmtiles;
+  return a;
 }
 
-/** 丢掉缓存的归档并关掉它的句柄。 */
-async function evict(path: string): Promise<void> {
-  const a = archives.get(path);
+/**
+ * 丢掉出错的那份归档并关掉它的句柄。表里已换成别的条目（这次失败之前别的请求丢过、
+ * 又重新打开过）就什么都不做。
+ */
+export async function evict(path: string, entry: ArchiveEntry): Promise<void> {
+  if (archives.get(path) !== entry) return;
   archives.delete(path);
-  await a?.source.close();
+  await entry.source.close();
 }
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -123,10 +129,10 @@ export async function tileResponse(
   dir: string,
 ): Promise<Response> {
   const path = join(dir, req.version, `vfr-${req.name}.pmtiles`);
-  const a = archive(path);
+  const entry = archiveEntry(path);
   try {
-    const header = await a.getHeader();
-    const tile = await a.getZxy(req.z, req.x, req.y);
+    const header = await entry.pmtiles.getHeader();
+    const tile = await entry.pmtiles.getZxy(req.z, req.x, req.y);
     if (!tile) {
       return new Response(null, {
         status: 404,
@@ -143,7 +149,7 @@ export async function tileResponse(
     });
   } catch (error) {
     // 任何错误都丢掉缓存的归档：坏的或灌了一半的文件换好之后，下次请求重新打开。
-    await evict(path);
+    await evict(path, entry);
     if ((error as { code?: unknown }).code !== "ENOENT") throw error;
     return Response.json(
       { error: "tiles_missing", message: "VFR 瓦片文件不在。" },

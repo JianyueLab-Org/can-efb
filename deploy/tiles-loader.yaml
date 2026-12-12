@@ -10,23 +10,33 @@
 #   V=$(ls .temp/vfr-tiles | tail -1)
 #
 #   # 2. 灌进去：新版本是一个新目录，旧目录先留着（滚动部署期间老页面还在用）。
+#   #    先拷进 .incoming-$V，核对过再改名，app 永远看不到灌了一半的版本目录。
 #   kubectl -n can-efb apply -f deploy/tiles-loader.yaml
 #   kubectl -n can-efb wait --for=condition=Ready pod/tiles-loader --timeout=120s
-#   kubectl -n can-efb exec tiles-loader -- mkdir -p /data/tiles/$V
+#   kubectl -n can-efb exec tiles-loader -- sh -c "test ! -e /data/tiles/$V" \
+#     || { echo "/data/tiles/$V 已存在，停"; exit 1; }
+#   kubectl -n can-efb exec tiles-loader -- mkdir -p /data/tiles/.incoming-$V
 #   for f in vfr-ground.pmtiles vfr-dem.pmtiles manifest.json; do
-#     kubectl -n can-efb cp .temp/vfr-tiles/$V/$f tiles-loader:/data/tiles/$V/$f
+#     kubectl -n can-efb cp .temp/vfr-tiles/$V/$f tiles-loader:/data/tiles/.incoming-$V/$f
 #   done
-#   kubectl -n can-efb exec tiles-loader -- ls -l /data/tiles/$V
+#   kubectl -n can-efb exec tiles-loader -- ls -l /data/tiles/.incoming-$V
 #
-#   # 3. 核对：新版本目录里三个文件的大小和 manifest.json 里的 bytes 一致。
+#   # 3. 核对：.incoming-$V 里三个文件的大小和 manifest.json 里的 bytes 一致。不一致就停，
+#   #    删掉 .incoming-$V 重拷。一致再改名（目标已存在就停）：
+#   kubectl -n can-efb exec tiles-loader -- sh -c \
+#     "test ! -e /data/tiles/$V && mv /data/tiles/.incoming-$V /data/tiles/$V"
 #
-#   # 4. deploy/k8s.yaml 的 VFR_TILES_VERSION 改成 $V，提交推到 main，CI 部署。
+#   # 4. Cloudflare zone 上确认有这条 Cache Rule：efb.ceruleanavi.net 下路径以 /tiles/ 开头的
+#   #    请求可缓存，边缘 TTL 认源站 Cache-Control。没有它 Cloudflare 不缓存瓦片，每块没缓存
+#   #    的瓦片都打到 Pod。
 #
-#   # 5. 验证（瓦片路由不问会话）：
+#   # 5. deploy/k8s.yaml 的 VFR_TILES_VERSION 改成 $V，提交推到 main，CI 部署。
+#
+#   # 6. 验证（瓦片路由不问会话）：
 #   curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' \
 #     https://efb.ceruleanavi.net/tiles/ground@$V/5/26/12
 #
-#   # 6. 下一次换数据时删掉更早的版本目录，再删 Pod：
+#   # 7. Pod 一直留着（sleep infinity）到下一次换数据。那时删掉更早的版本目录，再删 Pod：
 #   kubectl -n can-efb exec tiles-loader -- rm -rf /data/tiles/<更早的版本>
 #   kubectl -n can-efb delete pod tiles-loader
 apiVersion: v1

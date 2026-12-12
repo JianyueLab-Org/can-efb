@@ -3,6 +3,8 @@ import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { vfrTilesDir, vfrTilesVersion } from "@/lib/config";
 import {
+  archiveEntry,
+  evict,
   NodeFileSource,
   parseTileRequest,
   tileResponse,
@@ -97,6 +99,19 @@ describe("tileResponse", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("先前的失败不丢掉之后为同一路径打开的好归档", async () => {
+    const path = join(FIXTURE_DIR, "20261212/vfr-dem.pmtiles");
+    const stale = archiveEntry(path);
+    await evict(path, stale);
+    const fresh = archiveEntry(path);
+    expect(fresh).not.toBe(stale);
+    // 旧条目上那次请求的失败晚到：不该丢掉新条目。
+    await evict(path, stale);
+    expect(archiveEntry(path)).toBe(fresh);
+    const res = await tileResponse(dem(1, 1, 0), FIXTURE_DIR);
+    expect(res.status).toBe(200);
   });
 });
 

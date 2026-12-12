@@ -220,7 +220,9 @@ OpenWeather 的 key 在 can-api（`OPENWEATHER_API_KEY`），这个站仍然一�
 
 **VFR 地面瓦片不经 can-api。** `/tiles/<ground|dem>@<版本>/z/x/y`（`src/pages/tiles/…`，规则在
 `src/server/tiles.ts`）从只读卷 `/data/tiles/<版本>/vfr-<name>.pmtiles` 读。地址带版本，瓦片是不可变的，
-长缓存，由 Cloudflare 边缘缓存。文件里没有的块回 404（MapLibre 当成没有数据），文件不在回 503。
+`immutable` 长缓存。Cloudflare 只在 zone 上有一条 Cache Rule（`efb.ceruleanavi.net` 下 `/tiles/` 开头的路径，
+认源站 `Cache-Control`）时才缓存；没有它，每块没缓存的瓦片都打到 Pod。文件里没有的块回 404（MapLibre
+当成没有数据），文件不在回 503。
 地图用哪个版本由 `VFR_TILES_VERSION` 决定，路由不读它：卷上的旧版本照样能取。
 
 **浏览器打 `/api/db/*` 一律走 `lib/naip.ts` 的 `dbFetch`。** 设置页「显示受限汇编（NAIP）」
@@ -817,7 +819,7 @@ can-db 存原文，它那条迁移写明了理由：解码要判 A/B/+/- 那套�
 ## 机场航图（PDF）（`lib/charts.ts` + `AirportCharts.vue` + `ChartViewer.vue`）
 
 NAIP 终端区航图的 PDF，机场详情的一个标签，不是单独的页面。没有 `/charts`。
-地图上的 IFR 高 / 低空航图层是另一回事，见〈航图样式〉。
+地图上的航图（HIGH / LOW / VFR）是另一回事，见〈航图样式〉。
 
 - 数据：can-db `aip/airports/{icao}/charts`（索引）和 `aip/charts/{id}/file`（PDF）。
   反代白名单两条正则（`CHART_INDEX_PATTERN`、`CHART_FILE_PATTERN`，在
@@ -1022,8 +1024,11 @@ FlightPlan、Airports、AirportDetail、AirportCharts、ProcedurePicker、RouteG
   （Copernicus GLO-90，terrarium PNG，z0–9）、`manifest.json`。
 - 图层名和 `kind` 取值写在 `scripts/build-vfr-tiles/ground.yml`，和 `chartStyle.ts` 的 `vfr-*` 图层一一对应，
   改一边就改另一边。
-- 上传：`deploy/tiles-loader.yaml` 开头的步骤。先灌新版本目录，再改 `deploy/k8s.yaml` 的
-  `VFR_TILES_VERSION`。
+- 上传：`deploy/tiles-loader.yaml` 开头的步骤。先拷进 `/data/tiles/.incoming-<版本>`，核对大小后
+  `mv` 成 `/data/tiles/<版本>`（目标已存在就停），再改 `deploy/k8s.yaml` 的 `VFR_TILES_VERSION`。
+- 边缘缓存：Cloudflare zone 上要有一条 Cache Rule，`efb.ceruleanavi.net` 下 `/tiles/` 开头的路径可缓存、
+  认源站 `Cache-Control`。没有它 Cloudflare 不缓存瓦片，每块没缓存的瓦片都打到 Pod。第一次改
+  `VFR_TILES_VERSION` 之前确认它在。
 - 本地看：`VFR_TILES_DIR="$PWD/.temp/vfr-tiles" VFR_TILES_VERSION=<版本> bun run dev`。
 - 署名：VFR 图上挂 OSM 和 Copernicus（`VFR_ATTRIBUTION`），是许可条款。
 

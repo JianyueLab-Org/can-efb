@@ -16,11 +16,11 @@
   - 导航台、机场、区域、进近照常。
   - 禁区一族按 `lower < IFR_SPLIT_M`（6000 m）筛，和 LOW 同一组。
   - MORA 默认关；成员在图层菜单里打开的照常画。
-  - 地面底图打开。HIGH / LOW 时地面底图的源和层都不加，瓦片一块都不取。
+  - 地面底图打开。地面底图的源和层始终在样式里，HIGH / LOW 时图层 `visibility: none`，瓦片一块都不取。
 
 ## 2. 地面数据（离线生成）
 
-脚本 `scripts/build-vfr-tiles/`，经 `nix shell` 跑 osmium、GDAL、pmtiles CLI 和 JDK 21；planetiler 不在 nixpkgs 里，用按哈希钉死的发布版 jar（`nix store prefetch-file`）。系统上不装任何东西；中间文件放仓库的 `.temp/`。
+脚本 `scripts/build-vfr-tiles/`，经 `nix shell` 跑 osmium、GDAL、pmtiles CLI 和 JDK 25（planetiler 0.11.2 不认 Java 21）；planetiler 不在 nixpkgs 里，用按哈希钉死的发布版 jar（`nix store prefetch-file`）。系统上不装任何东西；中间文件放仓库的 `.temp/`。
 
 - 范围：55–180E / 20S–70N。与 `scripts/build-basemap.mjs` 的裁剪框一致。
 - `vfr-ground.pmtiles`（矢量，z0–11，planetiler + Geofabrik 的 asia、russia、australia-oceania 合并抽取；海面来自 osmdata 的 water polygons）。层：
@@ -41,10 +41,10 @@
   - 有瓦片回 200，`Cache-Control: public, max-age=31536000, immutable`，矢量带 `Content-Type: application/x-protobuf`，栅格 `image/png`。
   - 文件里没有这块回 404，同样长缓存。MapLibre 把瓦片的 404 当成没有数据；204 的空响应会被解成 1×1 的图，对 raster-dem 是错的高程。
   - 文件不存在回 503，`Cache-Control: no-store`：地图收到 `error` 事件，挂失败提示。
-- `/tiles/` 加进 `isUnguarded()`：公开数据，不问会话，可由 Cloudflare 边缘缓存。
+- `/tiles/` 加进 `isUnguarded()`：公开数据，不问会话。响应不可变；Cloudflare 只在 zone 上有一条 Cache Rule（`efb.ceruleanavi.net` 下 `/tiles/` 开头的路径，认源站 `Cache-Control`）时才缓存，没有它每块没缓存的瓦片都打到 Pod。
 - 地图用哪个版本来自环境变量 `VFR_TILES_VERSION`，SSR 把它交给地图。路由不读它：卷上留着的旧版本照样能取，滚动部署期间老页面不断图。换数据 = 上传新版本目录 + 改这个变量。
 - `deploy/k8s.yaml`：Longhorn RWX PVC `can-efb-tiles`，两个副本都以 `readOnly` 挂到 `/data/tiles`。
-- 上传：AGENTS.md 写一段步骤 —— 临时 uploader Pod 读写挂载同一 PVC，`kubectl cp` 进去，删 Pod，改 `VFR_TILES_VERSION`，CI 部署。
+- 上传：`deploy/tiles-loader.yaml` 开头的步骤 —— loader Pod 读写挂载同一 PVC，`kubectl cp` 进 `/data/tiles/.incoming-<版本>`，核对大小后 `mv` 成 `/data/tiles/<版本>`（目标已存在就停），确认 Cache Rule，改 `VFR_TILES_VERSION`，CI 部署。Pod 留着（`sleep infinity`）到下一次换数据。
 
 ## 4. 地图
 

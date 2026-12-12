@@ -9,6 +9,7 @@ import { ref, type Ref } from "vue";
 /**
  * 会失败、会被重试的那几层。`live` 是机组和管制共用的那一次 datafeed 取数；
  * `weather` 是降水瓦片（`useWeatherLayer`），不来自 can-db。
+ * `ground` 是 VFR 地面瓦片，取自本站的 `/tiles` 路由，不来自 can-db，`noteDenied` 不清它。
  */
 export type LayerId =
   | "airways"

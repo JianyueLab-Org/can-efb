@@ -1161,14 +1161,18 @@ export function buildStyle(
   /* VFR 地面底图。图层默认 `visibility: none`，隐藏时 MapLibre 不取瓦片，所以 HIGH /
    * LOW 一块都不取。 */
   const vfr = options.vfrTiles ?? { origin: "", version: "" };
+  /* 瓦片只覆盖这个范围（`scripts/build-vfr-tiles/`），范围外不发请求。 */
+  const vfrBounds: [number, number, number, number] = [55, -20, 180, 70];
   sources[VFR_GROUND_SOURCE] = {
     type: "vector",
     tiles: [vfrTileUrl("ground", vfr.version, vfr.origin)],
+    bounds: vfrBounds,
     maxzoom: VFR_GROUND_MAX_ZOOM,
   };
   sources[VFR_DEM_SOURCE] = {
     type: "raster-dem",
     tiles: [vfrTileUrl("dem", vfr.version, vfr.origin)],
+    bounds: vfrBounds,
     tileSize: 256,
     maxzoom: VFR_DEM_MAX_ZOOM,
     encoding: "terrarium",

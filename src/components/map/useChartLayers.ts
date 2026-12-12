@@ -283,6 +283,8 @@ export function useChartLayers(options: ChartLayerOptions) {
     chart.value = next;
     prefs.chart = next;
     writePrefs(prefs);
+    // VFR 不取航路：上一张图没取完的转圈不留在这张图上。
+    if (airwayLevelOf(next) === null) airwayBusy.value = false;
     if (showAirways.value) {
       const blocks = airwayBlocks();
       if (!blocks || blocks.loaded()) publishAirways();

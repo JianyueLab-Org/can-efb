@@ -885,9 +885,11 @@ describe("VFR 地面图层", () => {
     const ground = style.sources["vfr-ground"] as {
       tiles: string[];
       maxzoom: number;
+      bounds: number[];
     };
     const dem = style.sources["vfr-dem"] as {
       tiles: string[];
+      bounds: number[];
       encoding: string;
       maxzoom: number;
       tileSize: number;
@@ -902,5 +904,7 @@ describe("VFR 地面图层", () => {
       "https://efb.test/tiles/dem@20261212/{z}/{x}/{y}",
     );
     expect(dem.tileSize).toBe(256);
+    expect(ground.bounds).toEqual([55, -20, 180, 70]);
+    expect(dem.bounds).toEqual([55, -20, 180, 70]);
   });
 });
