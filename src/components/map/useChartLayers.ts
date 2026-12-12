@@ -16,6 +16,7 @@ import {
   unionAirwayGraphs,
   AIRWAY_BLOCK,
   AIRWAY_MAX_BLOCKS,
+  type AirwayLevel,
   type TaggedAirwayGraph,
 } from "@/lib/airways";
 import {
@@ -47,7 +48,11 @@ import {
 } from "@/lib/runways";
 import { MAJOR_AIRPORT_MIN_RUNWAY_M, ZOOM } from "@/lib/chartStyle";
 import { writePrefs, type LayerPrefs } from "@/lib/mapPrefs";
-import { airspacesOnChart, type IfrChart } from "@/lib/ifrChart";
+import {
+  airspacesOnChart,
+  airwayLevelOf,
+  type EnrouteChart,
+} from "@/lib/enrouteChart";
 import {
   isDenied,
   type LayerId,
@@ -111,8 +116,8 @@ export function useChartLayers(options: ChartLayerOptions) {
   /**
    * 航路图层：开 / 关，加上按视野补块。
    *
-   * **只取当前航图那一层**（`chart`，IFR 高空 / 低空，`lib/ifrChart.ts`）。两张航图
-   * 各一份块缓存：换回来时已取的块直接画，不重取。
+   * **只取当前航图那一层**（`chart`，IFR 高空 / 低空，`lib/enrouteChart.ts`）。两张航图
+   * 各一份块缓存：换回来时已取的块直接画，不重取。VFR 图不取航路。
    *
    * **按视野分块取，和 MORA 同一个做法**（`lib/blockCache.ts`）。全球航路网约九万段，
    * 整张拉下来不现实。视野在 `ZOOM.airwaysHigh` 以下不取（那时这层也不画）；以上按
@@ -132,8 +137,8 @@ export function useChartLayers(options: ChartLayerOptions) {
     graph: TaggedAirwayGraph;
   }
   /** 当前航图。开关写回偏好，`setChart` 改它。 */
-  const chart = ref<IfrChart>(prefs.chart);
-  const airwayBlockCache = (level: IfrChart) =>
+  const chart = ref<EnrouteChart>(prefs.chart);
+  const airwayBlockCache = (level: AirwayLevel) =>
     createBlockCache<AirwayBlock>({
       size: AIRWAY_BLOCK,
       key: (b) => b.id,
@@ -155,15 +160,18 @@ export function useChartLayers(options: ChartLayerOptions) {
     high: airwayBlockCache("high"),
     low: airwayBlockCache("low"),
   };
-  /** 当前航图那一份。 */
-  const airwayBlocks = () => airwayCaches[chart.value];
+  /** 当前航图那一份航路块缓存；VFR 图没有航路，回 null。 */
+  const airwayBlocks = () => {
+    const level = airwayLevelOf(chart.value);
+    return level ? airwayCaches[level] : null;
+  };
   /** 并好的图转出来的线和点，每张航图一份，只在块清单变了时重算。 */
   interface AirwayDrawn {
     from: AirwayBlock[];
     lines: FeatureCollection;
     fixes: FeatureCollection;
   }
-  const airwayDrawn: Record<IfrChart, AirwayDrawn | null> = {
+  const airwayDrawn: Record<AirwayLevel, AirwayDrawn | null> = {
     high: null,
     low: null,
   };
@@ -173,14 +181,23 @@ export function useChartLayers(options: ChartLayerOptions) {
   /** 把已取回的块画上图。关着就不画。 */
   function publishAirways() {
     if (!showAirways.value) return;
-    const list = airwayBlocks().values();
+    const level = airwayLevelOf(chart.value);
+    if (!level) {
+      // VFR 图：航路和跟着它的航路点都不画，上一张图没取到的提示也不留。
+      airways.value = null;
+      airwayFixes.value = null;
+      onAirwaysChange();
+      notice.clearFailure("airways");
+      return;
+    }
+    const list = airwayCaches[level].values();
     if (!list.length) {
       airways.value = null;
       airwayFixes.value = null;
       onAirwaysChange();
       return;
     }
-    let drawn = airwayDrawn[chart.value];
+    let drawn = airwayDrawn[level];
     if (drawn?.from !== list) {
       const graph = unionAirwayGraphs(list.map((b) => b.graph));
       // 航路点和线一起来一起走：它们是同一份图的两个面。
@@ -189,7 +206,7 @@ export function useChartLayers(options: ChartLayerOptions) {
         lines: toAirwayLines(graph),
         fixes: toAirwayFixes(graph),
       };
-      airwayDrawn[chart.value] = drawn;
+      airwayDrawn[level] = drawn;
     }
     airways.value = drawn.lines;
     airwayFixes.value = drawn.fixes;
@@ -203,7 +220,8 @@ export function useChartLayers(options: ChartLayerOptions) {
     if (!showAirways.value || v.zoom < ZOOM.airwaysHigh) return;
     if (notice.isDeniedThisSession()) return;
     const gen = aip.gen;
-    const level = chart.value;
+    const level = airwayLevelOf(chart.value);
+    if (!level) return;
     airwayPending++;
     airwayBusy.value = true;
     try {
@@ -250,7 +268,7 @@ export function useChartLayers(options: ChartLayerOptions) {
       return;
     }
     // 已有的块先画上，再按当前视野补。还没收到过视野就等 `moveend` 送过来。
-    if (airwayBlocks().loaded()) publishAirways();
+    if (airwayBlocks()?.loaded() ?? true) publishAirways();
     if (lastViewport) await loadAirwaysFor(lastViewport);
   }
 
@@ -258,13 +276,14 @@ export function useChartLayers(options: ChartLayerOptions) {
    * 换航图：航路换成那一层的块（取过的直接画，缺的按视野补），禁区一族按垂直范围重新
    * 筛（`airspacesOnChart`）。
    */
-  function setChart(next: IfrChart) {
+  function setChart(next: EnrouteChart) {
     if (chart.value === next) return;
     chart.value = next;
     prefs.chart = next;
     writePrefs(prefs);
     if (showAirways.value) {
-      if (airwayBlocks().loaded()) publishAirways();
+      const blocks = airwayBlocks();
+      if (!blocks || blocks.loaded()) publishAirways();
       else {
         airways.value = null;
         airwayFixes.value = null;
