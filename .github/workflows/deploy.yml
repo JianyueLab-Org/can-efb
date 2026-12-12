@@ -57,3 +57,32 @@ jobs:
       # `Ensure image pull secret` 那一步必须真的跑起来，否则 namespace 里没有
       # ghcr-pull，Pod 直接 ImagePullBackOff。
       GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+
+  # VFR 地面瓦片 Worker（workers/tiles/）：路由 efb.ceruleanavi.net/tiles/*，读 R2 桶
+  # can-efb-tiles。和 app 的部署互不依赖，都只等 check。
+  #
+  # CLOUDFLARE_API_TOKEN 是仓库 secret，令牌要能改这个账号的 Workers 脚本、ceruleanavi.net
+  # 的 Workers 路由，并读 R2 桶（绑定校验）。
+  tiles:
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
+      # 和 check.yml 钉同一个版本。
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      # GITHUB_TOKEN 给 can-ui（GitHub Packages），理由见 check.yml。
+      - run: bun install --frozen-lockfile
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - run: bunx wrangler deploy --config workers/tiles/wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -99,17 +99,8 @@ export function signInUrl(returnTo?: URL): string {
 }
 
 /**
- * VFR 地面瓦片所在的目录：集群里是只读挂进来的卷（`deploy/k8s.yaml` 的
- * `can-efb-tiles`）。下面一层是版本目录，见 `src/server/tiles.ts`。函数而不是常量：
- * 测试要换它。
- */
-export function vfrTilesDir(): string {
-  return clean(process.env.VFR_TILES_DIR) || "/data/tiles";
-}
-
-/**
  * 地图要用的 VFR 瓦片版本（八位构建日期）。没设是空串：VFR 图照常出，地面底图
- * 取不到，图层菜单挂失败提示。瓦片路由不读它 —— 卷上留着的旧版本照样能取。
+ * 取不到，图层菜单挂失败提示。瓦片 Worker 不读它 —— R2 里留着的旧版本照样能取。
  */
 export function vfrTilesVersion(): string {
   return (process.env.VFR_TILES_VERSION || "").trim();
