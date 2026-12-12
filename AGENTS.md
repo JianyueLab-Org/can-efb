@@ -102,7 +102,7 @@ Safe requests and direct server-to-server can-api calls do not require Origin.
 - 模式条，可见区左上：机组、管制、天气、钉板四个带字的开关（`aria-pressed`）。管制带
   在线席位数。天气开着时旁边是小雨 → 大雨图例。实时和降水没取到时，提示和重试挂在模式
   条下面，一层一行。
-- 工具栏，模式条下面一列：HIGH / LOW IFR（换 `chart`）、专注、图层、3D、定位到我（自己
+- 工具栏，模式条下面一列：航图三选一 HIGH / LOW / VFR（`role="radiogroup"`，四个方向键都能换，`lib/tabs.ts` 的 `nextRadioIndex`；换 `chart`）、专注、图层、3D、定位到我（自己
   连着线时才有）。每颗按钮图标下面一个短名字（专注、图层、定位）。
 - 专注（偏好 `routeFocus`，默认关）：计划以外的航路、代号牌和航路点乘 `OPACITY.focusDim`
   （0.3），它们的标注不写。打开时顺带打开管制和天气，关掉时不动它们。
@@ -114,6 +114,7 @@ Safe requests and direct server-to-server can-api calls do not require Origin.
   挂警示点。菜单：
   `aria-expanded` / `aria-controls`，打开时焦点到第一项，焦点在工具栏里时 Esc 关并回到
   按钮，点外面或焦点离开工具栏时关。
+- 地面底图（VFR 图上才有）没取到时，失败提示挂在图层菜单，图层 id `ground`，重试是让两个地面 source 重取瓦片。
 - 可见区窄于 30rem 时（`.map-overlay` 是容器 `map-overlay`）模式条只剩图标，字视觉隐藏、
   仍是按钮的名字；工具栏的短名字收起，名字在 `aria-label`。模式条那一列右边让出 3rem 给
   右上角的署名和缩放。
@@ -217,6 +218,13 @@ can-ui 的 `NotFound`。
 `remainingMaxAge`、`withMaxAge`）。连不上回 502。
 OpenWeather 的 key 在 can-api（`OPENWEATHER_API_KEY`），这个站仍然一个 Secret 都没有。
 
+**VFR 地面瓦片不经 can-api。** `/tiles/<ground|dem>@<版本>/z/x/y`（`src/pages/tiles/…`，规则在
+`src/server/tiles.ts`）从只读卷 `/data/tiles/<版本>/vfr-<name>.pmtiles` 读。地址带版本，瓦片是不可变的，
+`immutable` 长缓存。Cloudflare 只在 zone 上有一条 Cache Rule（`efb.ceruleanavi.net` 下 `/tiles/` 开头的路径，
+认源站 `Cache-Control`）时才缓存；没有它，每块没缓存的瓦片都打到 Pod。文件里没有的块回 404（MapLibre
+当成没有数据），文件不在回 503。
+地图用哪个版本由 `VFR_TILES_VERSION` 决定，路由不读它：卷上的旧版本照样能取。
+
 **浏览器打 `/api/db/*` 一律走 `lib/naip.ts` 的 `dbFetch`。** 设置页「显示受限汇编（NAIP）」
 （3 级起才显示）是全站一个开关，**默认关**，存 localStorage，只有明确存了 `"0"` 才
 显示 NAIP；关着时 `dbFetch` 给每个请求加
@@ -230,10 +238,11 @@ OpenWeather 的 key 在 can-api（`OPENWEATHER_API_KEY`），这个站仍然一�
 **整站要登录，没有 PROTECTED_PREFIXES 那样一份清单** —— 清单的意义在于区分公开
 页和受保护页，而 EFB 只有一页公开的：`/404`（`src/server/publicRoute.ts` 的 `isPublicRoute`）。
 匿名访问时它照常渲染、不回 503。它是 can-ui 的 `NotFound`，`AppLayout` 用 `bare`，不论
-有没有会话都没有面板和地图；状态码由页面设成 404。退出登录是 `afterSignOut="reload"`。另有三条完全不问会话，写在 `isUnguarded()` 里：
+有没有会话都没有面板和地图；状态码由页面设成 404。退出登录是 `afterSignOut="reload"`。另有四条完全不问会话，写在 `isUnguarded()` 里：
 `/api/*`（自己有白名单，而且调用方要状态码不要 302）、`/healthz`（探活必须能
-在 can-api 挂掉时照样回 200，否则上游一抖 kubelet 就把这边的 Pod 一起滚掉）和
-`/health`（给外部可用性监控：探 can-api 的 `/health`，失败回 503，结果缓存 10 秒；不给探针用）。
+在 can-api 挂掉时照样回 200，否则上游一抖 kubelet 就把这边的 Pod 一起滚掉）、
+`/health`（给外部可用性监控：探 can-api 的 `/health`，失败回 503，结果缓存 10 秒；不给探针用）和
+`/tiles/`（公开的 OSM 和地形数据）。
 
 **没登录就跳 can-web 的登录页，现在会带上 callbackUrl。** 这一段以前写的是「不
 带」，理由是 can-web 的 `/signin` 只接受站内绝对路径（一道防开放重定向的检查），
@@ -563,13 +572,13 @@ CTR / APP 仍默认关，开了就画，不设门槛。
 `DME`、`NDB`；`TACAN`、`VORTAC` 预留）和 `airspaceClass`（`restricted` 族的 `P` 禁
 区 / `R` 限制区 / `D` 危险区）。禁区、限制区画斜线；危险区画虚线边加淡平涂。
 
-**航路一个开关，加一个航图选择。** 偏好 `chart: "high" | "low"`（IFR 高空 / 低空，
-默认 `low`，`lib/ifrChart.ts`），是工具栏第一颗 HIGH / LOW IFR 按钮。只取当前航图那一层
+**航路一个开关，加一个航图选择。** 偏好 `chart: "high" | "low" | "vfr"`（IFR 高空 / 低空 / VFR，
+默认 `low`，`lib/enrouteChart.ts`），是工具栏第一组 HIGH / LOW / VFR 三选一。只取当前航图那一层
 （`fetchAirwayChart`）：`?level=high` 给 high + both，`?level=low` 给 low + both，航段的
 `level` 记为取的那一层，从 z5 起画（`ZOOM.airwaysHigh` / `ZOOM.airwaysLow`）。两张航图
 各一份块缓存，换航图时已取的块直接画。航路点只画这张图里有航段连着的。旧偏好
 `airway: "off" | "high" | "low"` 在 `readPrefs` 里折成 `airways: boolean`，`high` /
-`low` 同时折成 `chart`。
+`low` 同时折成 `chart`。VFR 图不取航路（`airwayLevelOf`），禁区一族和低空图同一组；地面底图的十个 `vfr-*` 图层写在 `buildStyle` 里，默认隐藏，`RouteMap.applyChart` 在 VFR 图上打开，隐藏时 MapLibre 不取瓦片。
 
 **禁区一族跟着航图筛**（`airspacesOnChart`）。分界 `IFR_SPLIT_M` = 6000 m（CCAR-93
 高空 / 中低空管制区的分界，约 FL197）。高空图画上限高于分界的，低空图画下限低于分界
@@ -581,12 +590,12 @@ null 是不封顶；字符串认 `GND` / `SFC` / `MSL`、`UNL`、`FL197`、`S084
 带 `bbox` 取一次是全世界（航路两层约 24 MB JSON）。只取视野压到的块，取过留着，平移时
 补新块；跨块的条目按键去重。换「显示受限汇编（NAIP）」时块全部作废（`reset`）。
 
-| 图层             | 块  | 起取 | 去重键 / 回收                                                      |
-| ---------------- | --- | ---- | ------------------------------------------------------------------ |
-| 航路             | 10° | z5   | 整块一条，`unionAirwayGraphs` 按图键并图；攒过 64 块丢视野外最早的 |
-| 导航台           | 20° | z5   | `navaidKey`                                                        |
-| 禁区限制区危险区 | 20° | z5   | `airspaceKey`                                                      |
-| MORA             | 10° | z5   | 格子 `lat,lon`；视野四边各外扩 10° 之外的块扔掉（`evict`）         |
+| 图层             | 块  | 起取 | 去重键 / 回收                                                                  |
+| ---------------- | --- | ---- | ------------------------------------------------------------------------------ |
+| 航路             | 10° | z5   | 整块一条，`unionAirwayGraphs` 按图键并图；攒过 64 块丢视野外最早的；VFR 图不取 |
+| 导航台           | 20° | z5   | `navaidKey`                                                                    |
+| 禁区限制区危险区 | 20° | z5   | `airspaceKey`                                                                  |
+| MORA             | 10° | z5   | 格子 `lat,lon`；视野四边各外扩 10° 之外的块扔掉（`evict`）                     |
 
 航路的块由 `airwayBlocksFor` 算：经度折回 ±180，跨日界线的视野拆成两侧的块。每块带
 `?bbox=` 取当前航图那一层（`fetchAirwayChart`）。`moveend` 后停 250 ms 再取。失败时开关
@@ -810,7 +819,7 @@ can-db 存原文，它那条迁移写明了理由：解码要判 A/B/+/- 那套�
 ## 机场航图（PDF）（`lib/charts.ts` + `AirportCharts.vue` + `ChartViewer.vue`）
 
 NAIP 终端区航图的 PDF，机场详情的一个标签，不是单独的页面。没有 `/charts`。
-地图上的 IFR 高 / 低空航图层是另一回事，见〈航图样式〉。
+地图上的航图（HIGH / LOW / VFR）是另一回事，见〈航图样式〉。
 
 - 数据：can-db `aip/airports/{icao}/charts`（索引）和 `aip/charts/{id}/file`（PDF）。
   反代白名单两条正则（`CHART_INDEX_PATTERN`、`CHART_FILE_PATTERN`，在
@@ -1007,6 +1016,21 @@ FlightPlan、Airports、AirportDetail、AirportCharts、ProcedurePicker、RouteG
    看到它。见上面那一段。
 4. **METAR 解码**。现在只显示原文，那是刻意的（`Dashboard.vue` 的天气卡片只摆原
    文）。真要做，它该是一个带测试的独立模块，不是组件里的一段正则。
+
+## VFR 地面瓦片
+
+- 生成：`scripts/build-vfr-tiles/build.sh`（全范围，数小时）或 `--sample`（台湾，几分钟）。工具全经 nix。
+  产物在 `.temp/vfr-tiles/<YYYYMMDD>/`：`vfr-ground.pmtiles`（OSM，z0–11）、`vfr-dem.pmtiles`
+  （Copernicus GLO-90，terrarium PNG，z0–9）、`manifest.json`。
+- 图层名和 `kind` 取值写在 `scripts/build-vfr-tiles/ground.yml`，和 `chartStyle.ts` 的 `vfr-*` 图层一一对应，
+  改一边就改另一边。
+- 上传：`deploy/tiles-loader.yaml` 开头的步骤。先拷进 `/data/tiles/.incoming-<版本>`，核对大小后
+  `mv` 成 `/data/tiles/<版本>`（目标已存在就停），再改 `deploy/k8s.yaml` 的 `VFR_TILES_VERSION`。
+- 边缘缓存：Cloudflare zone 上要有一条 Cache Rule，`efb.ceruleanavi.net` 下 `/tiles/` 开头的路径可缓存、
+  认源站 `Cache-Control`。没有它 Cloudflare 不缓存瓦片，每块没缓存的瓦片都打到 Pod。第一次改
+  `VFR_TILES_VERSION` 之前确认它在。
+- 本地看：`VFR_TILES_DIR="$PWD/.temp/vfr-tiles" VFR_TILES_VERSION=<版本> bun run dev`。
+- 署名：VFR 图上挂 OSM 和 Copernicus（`VFR_ATTRIBUTION`），是许可条款。
 
 ## 命令
 

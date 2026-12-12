@@ -140,7 +140,7 @@ export async function fetchAirways(
 }
 
 /**
- * 取一张航图（`lib/ifrChart.ts`）上的航路，每条航段打上这一层。
+ * 取一张航图（`lib/enrouteChart.ts`）上的航路，每条航段打上这一层。
  *
  * can-db 的响应里**没有 level 这一列**（`AirwaySegment` 不带它）：`?level=high` 给
  * high + both + NULL，`low` 给 low + both + NULL。只取当前航图那一层，航段的

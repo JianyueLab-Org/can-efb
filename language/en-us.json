@@ -411,7 +411,8 @@
         "ctr": "CTR",
         "app": "APP",
         "restricted": "Restricted",
-        "oceanic": "Oceanic tracks"
+        "oceanic": "Oceanic tracks",
+        "ground": "Ground map"
       },
       "failure": {
         "init": "The map failed to start. Reload the page; if it still fails, send us the console error.",
@@ -430,7 +431,8 @@
       },
       "chart": {
         "high": "IFR High",
-        "low": "IFR Low"
+        "low": "IFR Low",
+        "vfr": "VFR"
       },
       "weather": {
         "light": "Light",
@@ -445,7 +447,8 @@
         "label": "Map tools",
         "high": "HIGH",
         "low": "LOW",
-        "chartSwitch": "{current}; switch to {next}",
+        "vfr": "VFR",
+        "chart": "Chart",
         "focus": "Route focus",
         "focusShort": "Focus",
         "focusHint": "Route focus: fades airways and waypoints off your route and turns on online ATC and weather",

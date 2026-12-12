@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { nextTabIndex } from "@/lib/tabs";
+import { nextRadioIndex, nextTabIndex } from "@/lib/tabs";
 
 /**
  * 标签页键盘换标签的索引算术，从 RouteTabs.vue 的 `onKey` 里抽出来单独测：
@@ -41,5 +41,21 @@ describe("nextTabIndex", () => {
   test("三个标签：Home/End", () => {
     expect(nextTabIndex("Home", 2, 3)).toBe(0);
     expect(nextTabIndex("End", 0, 3)).toBe(2);
+  });
+});
+
+describe("nextRadioIndex", () => {
+  test("上下左右都能换，两头折返", () => {
+    expect(nextRadioIndex("ArrowDown", 0, 3)).toBe(1);
+    expect(nextRadioIndex("ArrowDown", 2, 3)).toBe(0);
+    expect(nextRadioIndex("ArrowRight", 2, 3)).toBe(0);
+    expect(nextRadioIndex("ArrowUp", 0, 3)).toBe(2);
+    expect(nextRadioIndex("ArrowLeft", 1, 3)).toBe(0);
+  });
+
+  test("Home / End 到两头，别的键不管", () => {
+    expect(nextRadioIndex("Home", 2, 3)).toBe(0);
+    expect(nextRadioIndex("End", 0, 3)).toBe(2);
+    expect(nextRadioIndex("Enter", 0, 3)).toBeNull();
   });
 });

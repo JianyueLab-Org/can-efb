@@ -411,7 +411,8 @@
         "ctr": "区域",
         "app": "进近",
         "restricted": "限制区",
-        "oceanic": "大洋航迹"
+        "oceanic": "大洋航迹",
+        "ground": "地面底图"
       },
       "failure": {
         "init": "地图没能启动。刷新一次；仍然不行请把控制台里的报错发给我们。",
@@ -430,7 +431,8 @@
       },
       "chart": {
         "high": "IFR 高空",
-        "low": "IFR 低空"
+        "low": "IFR 低空",
+        "vfr": "VFR 目视"
       },
       "weather": {
         "light": "小雨",
@@ -445,7 +447,8 @@
         "label": "地图工具",
         "high": "HIGH",
         "low": "LOW",
-        "chartSwitch": "{current}，点按切换到{next}",
+        "vfr": "VFR",
+        "chart": "航图",
         "focus": "专注航路",
         "focusShort": "专注",
         "focusHint": "专注航路：淡化计划以外的航路和航路点，并打开在线管制和天气",

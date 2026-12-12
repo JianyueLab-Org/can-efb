@@ -1,15 +1,22 @@
 import type { Airspace } from "@/lib/aip";
+import type { AirwayLevel } from "@/lib/airways";
 
 /**
- * 航图选哪一张：IFR 高空图还是 IFR 低空图。
+ * 航图选哪一张：IFR 高空图、IFR 低空图，还是 VFR 图。
  *
  * 航路按 can-db 的 `?level=` 取这一层（`high` 给 high + both，`low` 给 low + both），
- * 航路点跟着航段走；禁区、限制区、危险区按垂直范围和分界高度比（`airspaceOnChart`）。
+ * 航路点跟着航段走；VFR 图不画航路。禁区、限制区、危险区按垂直范围和分界高度比
+ * （`airspaceOnChart`），VFR 图和低空图筛的是同一组。
  */
-export type IfrChart = "high" | "low";
+export type EnrouteChart = "high" | "low" | "vfr";
 
-export function isIfrChart(v: unknown): v is IfrChart {
-  return v === "high" || v === "low";
+export function isEnrouteChart(v: unknown): v is EnrouteChart {
+  return v === "high" || v === "low" || v === "vfr";
+}
+
+/** 这张航图取哪一层航路；VFR 图不取，回 null。 */
+export function airwayLevelOf(chart: EnrouteChart): AirwayLevel | null {
+  return chart === "vfr" ? null : chart;
 }
 
 /**
@@ -63,13 +70,13 @@ export function parseLimitM(
  * 一块空域在这张航图上画不画。
  *
  * - 高空图：上限高于分界（`upper > IFR_SPLIT_M`）。
- * - 低空图：下限低于分界（`lower < IFR_SPLIT_M`）。
+ * - 低空图和 VFR 图：下限低于分界（`lower < IFR_SPLIT_M`）。
  *
  * 读不出来的那一端不藏它：下限读不出按从地面起，上限读不出按不封顶。
  */
 export function airspaceOnChart(
   a: Pick<Airspace, "lowerM" | "upperM">,
-  chart: IfrChart,
+  chart: EnrouteChart,
   split = IFR_SPLIT_M,
 ): boolean {
   if (chart === "high") {
@@ -83,7 +90,7 @@ export function airspaceOnChart(
 /** 只留这张航图上的那些。 */
 export function airspacesOnChart<T extends Pick<Airspace, "lowerM" | "upperM">>(
   list: T[],
-  chart: IfrChart,
+  chart: EnrouteChart,
 ): T[] {
   return list.filter((a) => airspaceOnChart(a, chart));
 }

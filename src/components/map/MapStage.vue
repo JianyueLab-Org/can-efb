@@ -13,7 +13,7 @@
  * - `useWeatherLayer` 降水瓦片：开关、偏好、刷新、失败
  * - `useChartPins`    本次飞行的钉住航图，这里建一份，provide 给钉板和列表
  * - `MapModeBar.vue`  左上的模式条：机组、管制、天气、钉板
- * - `MapToolbar.vue`  模式条下面一列：IFR 高 / 低空、图层、3D、定位到我
+ * - `MapToolbar.vue`  模式条下面一列：航图（HIGH / LOW / VFR）、图层、3D、定位到我
  * - `MapPinboard.vue` 底部的钉板，平板和桌面上、钉板开着时
  * - `ChartPins.vue`   全部航图列表：钉板的列表按钮、手机上的钉板按钮打开
  * - `ChartViewer.vue` 唯一的航图查看器，按 `openChart` 渲染
@@ -115,7 +115,9 @@ const props = defineProps<{
   /** 航图列表和查看器要的那几本词典（AppLayout 挑好）。 */
   chartMessages: Record<string, unknown>;
   /** 十个图层开关的文案，已翻译。降水的那个名字在 `t.mode.weather`。 */
-  layerLabels: Record<Exclude<LayerToggle, "weather">, string>;
+  layerLabels: Record<Exclude<LayerToggle, "weather"> | "ground", string>;
+  /** VFR 地面瓦片的版本（`VFR_TILES_VERSION`），空串是没配。 */
+  vfrTiles: string;
   /** 图层相关的几句话，已翻译。`planOnMap` 带 `{from}` / `{to}`，`layerFailed` 带 `{layer}`。 */
   t: {
     denied: string;
@@ -131,23 +133,25 @@ const props = defineProps<{
     view3dHint: string;
     /** 点中大洋航迹时小窗里的两行标签。 */
     oceanic: OceanicPopupText;
-    /** IFR 高空 / 低空两张航图的全名。 */
+    /** 三张航图的全名。 */
     chartHigh: string;
     chartLow: string;
+    chartVfr: string;
     /** 降水图例两端：小雨、大雨。 */
     weatherLight: string;
     weatherHeavy: string;
     /** 模式条：整条的名字、天气、钉板（机组、管制用 layerLabels）。 */
     mode: { label: string; weather: string; pinboard: string };
     /**
-     * 工具栏：整列的名字、HIGH / LOW、切换那句（带 `{current}`、`{next}`）、专注航路的
+     * 工具栏：整列的名字、HIGH / LOW / VFR、航图那一组的名字、专注航路的
      * 名字 / 短名字 / 说明、「定位」短名字、图层菜单的分组名。
      */
     toolbar: {
       label: string;
       high: string;
       low: string;
-      chartSwitch: string;
+      vfr: string;
+      chart: string;
       focus: string;
       focusShort: string;
       focusHint: string;
@@ -292,7 +296,24 @@ const {
   oceanic,
   airspaces,
 } = chart;
-const ifrChart = chart.chart;
+const enrouteChart = chart.chart;
+
+/** 地面底图重取的次数，RouteMap 盯着它。 */
+const groundReload = ref(0);
+
+/** 地面瓦片没取到：只在 VFR 图上挂，换走就清掉。 */
+function onGroundTile(ok: boolean) {
+  if (!ok && enrouteChart.value === "vfr") notice.noteFailure("ground");
+}
+
+function retryGround() {
+  notice.clearFailure("ground");
+  groundReload.value++;
+}
+
+watch(enrouteChart, (c) => {
+  if (c !== "vfr") notice.clearFailure("ground");
+});
 const { ground, groundAttribution } = groundLayer;
 const {
   traffic,
@@ -400,7 +421,9 @@ const toolbarText: MapToolbarText = {
   low: props.t.toolbar.low,
   chartHigh: props.t.chartHigh,
   chartLow: props.t.chartLow,
-  chartSwitch: props.t.toolbar.chartSwitch,
+  vfr: props.t.toolbar.vfr,
+  chart: props.t.toolbar.chart,
+  chartVfr: props.t.chartVfr,
   focus: props.t.toolbar.focus,
   focusShort: props.t.toolbar.focusShort,
   focusHint: props.t.toolbar.focusHint,
@@ -517,6 +540,7 @@ function onMode(id: ModeToggle) {
 function onRetry(id: LayerId) {
   if (id === "live") void live.refreshLive();
   else if (id === "weather") weather.retry();
+  else if (id === "ground") retryGround();
   else chart.retry(id);
 }
 
@@ -627,7 +651,7 @@ onBeforeUnmount(() => {
         <MapToolbar
           :labels="layerLabels"
           :on="staticState"
-          :chart="ifrChart"
+          :chart="enrouteChart"
           :route-focus="routeFocus"
           :busy="busy"
           :failures="failedLayers"
@@ -713,6 +737,10 @@ onBeforeUnmount(() => {
       :label="label"
       :failure-text="failureText"
       :firs-label="layerLabels.firs"
+      :chart="enrouteChart"
+      :vfr-tiles="vfrTiles"
+      :ground-reload="groundReload"
+      @ground-tile="onGroundTile"
       class="h-full"
       @viewport="onViewport"
       @select="onSelect"

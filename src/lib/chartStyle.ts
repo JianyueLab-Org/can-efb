@@ -41,6 +41,13 @@ import {
   WEATHER_TILE_URL,
 } from "@/lib/weather";
 import { OCEANIC_COLORS } from "@/lib/oceanic";
+import {
+  VFR_DEM_MAX_ZOOM,
+  VFR_DEM_SOURCE,
+  VFR_GROUND_MAX_ZOOM,
+  VFR_GROUND_SOURCE,
+  vfrTileUrl,
+} from "@/lib/vfrGround";
 
 export type Theme = "light" | "dark";
 
@@ -101,6 +108,22 @@ export interface ColorRoles {
   groundHold: string;
   /** 跑道上的油漆标志。 */
   groundMarking: string;
+  /* VFR 地面底图（`lib/vfrGround.ts`）。地形着色四档自低到高，晕渲的影和光，地物。 */
+  reliefLow: string;
+  reliefMid: string;
+  reliefHigh: string;
+  reliefPeak: string;
+  hillShadow: string;
+  hillHighlight: string;
+  vfrForest: string;
+  vfrUrban: string;
+  vfrWaterLine: string;
+  vfrRoad: string;
+  vfrRoadMajor: string;
+  vfrRail: string;
+  vfrPower: string;
+  vfrAeroway: string;
+  vfrPlace: string;
 }
 
 export const COLORS: Record<Theme, ColorRoles> = {
@@ -146,6 +169,21 @@ export const COLORS: Record<Theme, ColorRoles> = {
     groundStand: "#7f8b93",
     groundHold: "#c2185b",
     groundMarking: "#ffffff",
+    reliefLow: "#f4f1e6",
+    reliefMid: "#e6dcc0",
+    reliefHigh: "#d2bf94",
+    reliefPeak: "#b9a27a",
+    hillShadow: "#5c5547",
+    hillHighlight: "#ffffff",
+    vfrForest: "#d8e8c8",
+    vfrUrban: "#ece4dc",
+    vfrWaterLine: "#8fb8d8",
+    vfrRoad: "#c9a77a",
+    vfrRoadMajor: "#d27a4a",
+    vfrRail: "#6b6b6b",
+    vfrPower: "#9b6bb5",
+    vfrAeroway: "#d9d3e6",
+    vfrPlace: "#3a3a3a",
   },
   dark: {
     ocean: "#16191c",
@@ -187,6 +225,21 @@ export const COLORS: Record<Theme, ColorRoles> = {
     groundStand: "#9aa6ae",
     groundHold: "#f06292",
     groundMarking: "#ffffff",
+    reliefLow: "#23272a",
+    reliefMid: "#2b2e2c",
+    reliefHigh: "#353530",
+    reliefPeak: "#423e36",
+    hillShadow: "#000000",
+    hillHighlight: "#3a4148",
+    vfrForest: "#1f2a22",
+    vfrUrban: "#2c2a2b",
+    vfrWaterLine: "#2f4a60",
+    vfrRoad: "#6b5a44",
+    vfrRoadMajor: "#a2603a",
+    vfrRail: "#8a8a8a",
+    vfrPower: "#8a6aa0",
+    vfrAeroway: "#2e2c38",
+    vfrPlace: "#cfd6db",
   },
 };
 
@@ -935,8 +988,11 @@ export interface ChartLayer {
     | "symbol"
     | "circle"
     | "fill-extrusion"
-    | "raster";
+    | "raster"
+    | "hillshade"
+    | "color-relief";
   source?: string;
+  "source-layer"?: string;
   minzoom?: number;
   maxzoom?: number;
   filter?: unknown;
@@ -1008,7 +1064,26 @@ const symbolOnly = {
 export interface StyleOptions {
   /** 专注航路：计划以外的航路、代号牌和航路点压淡（`OPACITY.focusDim`）。 */
   routeFocus?: boolean;
+  /**
+   * VFR 地面瓦片的站点 origin 和版本（`lib/vfrGround.ts`）。不给时地址里两个都是空
+   * 串：瓦片路由回 400，地图挂失败提示，VFR 其余部分照常。
+   */
+  vfrTiles?: { origin: string; version: string };
 }
+
+/** VFR 地面底图的图层，`RouteMap` 只在 VFR 图上设成可见。 */
+export const VFR_LAYER_IDS = [
+  "vfr-relief",
+  "vfr-hillshade",
+  "vfr-landcover",
+  "vfr-water",
+  "vfr-waterway",
+  "vfr-rail",
+  "vfr-road",
+  "vfr-power",
+  "vfr-aeroway",
+  "vfr-place",
+] as const;
 
 /**
  * 建整份样式。图层顺序自下而上：
@@ -1083,6 +1158,25 @@ export function buildStyle(
     tileSize: 256,
     maxzoom: WEATHER_MAX_ZOOM,
   };
+  /* VFR 地面底图。图层默认 `visibility: none`，隐藏时 MapLibre 不取瓦片，所以 HIGH /
+   * LOW 一块都不取。 */
+  const vfr = options.vfrTiles ?? { origin: "", version: "" };
+  /* 瓦片只覆盖这个范围（`scripts/build-vfr-tiles/`），范围外不发请求。 */
+  const vfrBounds: [number, number, number, number] = [55, -20, 180, 70];
+  sources[VFR_GROUND_SOURCE] = {
+    type: "vector",
+    tiles: [vfrTileUrl("ground", vfr.version, vfr.origin)],
+    bounds: vfrBounds,
+    maxzoom: VFR_GROUND_MAX_ZOOM,
+  };
+  sources[VFR_DEM_SOURCE] = {
+    type: "raster-dem",
+    tiles: [vfrTileUrl("dem", vfr.version, vfr.origin)],
+    bounds: vfrBounds,
+    tileSize: 256,
+    maxzoom: VFR_DEM_MAX_ZOOM,
+    encoding: "terrarium",
+  };
 
   const airportSize = rampCase(isMajor, ICON.airportMajor, ICON.airportMinor);
   const airportVisible = ["any", isMajor, [">=", ["zoom"], ZOOM.airportAll]];
@@ -1136,6 +1230,143 @@ export function buildStyle(
       source: "landDetail",
       minzoom: ZOOM.landDetail,
       paint: { "fill-color": c.land },
+    },
+    // ------------------------------------------------ VFR 地面（`lib/vfrGround.ts`）
+    // 全部默认隐藏，`RouteMap.applyChart` 在 VFR 图上打开。
+    {
+      id: "vfr-relief",
+      type: "color-relief",
+      source: VFR_DEM_SOURCE,
+      layout: { visibility: "none" },
+      paint: {
+        "color-relief-color": [
+          "interpolate",
+          ["linear"],
+          ["elevation"],
+          0,
+          c.reliefLow,
+          600,
+          c.reliefMid,
+          2000,
+          c.reliefHigh,
+          5000,
+          c.reliefPeak,
+        ],
+        "color-relief-opacity": 0.6,
+      },
+    },
+    {
+      id: "vfr-hillshade",
+      type: "hillshade",
+      source: VFR_DEM_SOURCE,
+      layout: { visibility: "none" },
+      paint: {
+        "hillshade-shadow-color": c.hillShadow,
+        "hillshade-highlight-color": c.hillHighlight,
+        "hillshade-exaggeration": 0.35,
+      },
+    },
+    {
+      id: "vfr-landcover",
+      type: "fill",
+      source: VFR_GROUND_SOURCE,
+      "source-layer": "landcover",
+      layout: { visibility: "none" },
+      paint: {
+        "fill-color": [
+          "match",
+          ["get", "kind"],
+          "forest",
+          c.vfrForest,
+          c.vfrUrban,
+        ],
+      },
+    },
+    {
+      id: "vfr-water",
+      type: "fill",
+      source: VFR_GROUND_SOURCE,
+      "source-layer": "water",
+      layout: { visibility: "none" },
+      paint: { "fill-color": c.ocean },
+    },
+    {
+      id: "vfr-waterway",
+      type: "line",
+      source: VFR_GROUND_SOURCE,
+      "source-layer": "waterway",
+      layout: { visibility: "none" },
+      paint: {
+        "line-color": c.vfrWaterLine,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.5, 11, 1.5],
+      },
+    },
+    {
+      id: "vfr-rail",
+      type: "line",
+      source: VFR_GROUND_SOURCE,
+      "source-layer": "rail",
+      layout: { visibility: "none" },
+      paint: {
+        "line-color": c.vfrRail,
+        "line-width": 1,
+        "line-dasharray": [4, 2],
+      },
+    },
+    {
+      id: "vfr-road",
+      type: "line",
+      source: VFR_GROUND_SOURCE,
+      "source-layer": "road",
+      layout: { visibility: "none", "line-cap": "round" },
+      paint: {
+        "line-color": [
+          "match",
+          ["get", "kind"],
+          ["motorway", "trunk"],
+          c.vfrRoadMajor,
+          c.vfrRoad,
+        ],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.5, 11, 2],
+      },
+    },
+    {
+      id: "vfr-power",
+      type: "line",
+      source: VFR_GROUND_SOURCE,
+      "source-layer": "power",
+      layout: { visibility: "none" },
+      paint: {
+        "line-color": c.vfrPower,
+        "line-width": 0.8,
+        "line-dasharray": [6, 3],
+      },
+    },
+    {
+      id: "vfr-aeroway",
+      type: "fill",
+      source: VFR_GROUND_SOURCE,
+      "source-layer": "aeroway",
+      layout: { visibility: "none" },
+      paint: { "fill-color": c.vfrAeroway },
+    },
+    {
+      // 地名在一切航图标注之下：MapLibre 先放上面的层，所以导航台、机场先占位。
+      id: "vfr-place",
+      type: "symbol",
+      source: VFR_GROUND_SOURCE,
+      "source-layer": "place",
+      layout: {
+        visibility: "none",
+        "text-field": ["coalesce", ["get", "name"], ["get", "name_en"]],
+        "text-font": TEXT.font,
+        "text-size": ["match", ["get", "kind"], "city", 13, 11],
+      },
+      paint: {
+        "text-color": c.vfrPlace,
+        "text-halo-color": c.halo,
+        "text-halo-width": 1.2,
+      },
     },
     {
       id: "land-detail-outline",

@@ -25,7 +25,7 @@ import { originsFromEnv } from "@jianyuelab-org/can-ui/sites";
 import { getLocale, getMessages, useTranslations } from "@/lib/i18n";
 import { buildNav } from "@/lib/nav";
 import { toFrameUser } from "@/lib/session";
-import { signInUrl } from "@/lib/config";
+import { signInUrl, vfrTilesVersion } from "@/lib/config";
 import type { PanelWidth } from "@/lib/panelLayout";
 
 interface Props {
@@ -110,6 +110,7 @@ const user = toFrameUser(Astro.locals.user);
         label={t("route.map.label")}
         cid={Astro.locals.user.username}
         aipAccess={Astro.locals.user.aipAccess}
+        vfrTiles={vfrTilesVersion()}
         chartMessages={{
           common: { loading: t("common.loading"), retry: t("common.retry") },
           airports: {
@@ -134,6 +135,7 @@ const user = toFrameUser(Astro.locals.user);
           },
           chartHigh: t("map.chart.high"),
           chartLow: t("map.chart.low"),
+          chartVfr: t("map.chart.vfr"),
           weatherLight: t("map.weather.light"),
           weatherHeavy: t("map.weather.heavy"),
           mode: {
@@ -145,7 +147,8 @@ const user = toFrameUser(Astro.locals.user);
             label: t("map.toolbar.label"),
             high: t("map.toolbar.high"),
             low: t("map.toolbar.low"),
-            chartSwitch: t("map.toolbar.chartSwitch"),
+            vfr: t("map.toolbar.vfr"),
+            chart: t("map.toolbar.chart"),
             focus: t("map.toolbar.focus"),
             focusShort: t("map.toolbar.focusShort"),
             focusHint: t("map.toolbar.focusHint"),
@@ -230,6 +233,7 @@ const user = toFrameUser(Astro.locals.user);
           app: t("map.layers.app"),
           restricted: t("map.layers.restricted"),
           oceanic: t("map.layers.oceanic"),
+          ground: t("map.layers.ground"),
         }}
         client:load
         transition:persist

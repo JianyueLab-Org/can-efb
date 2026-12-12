@@ -21,6 +21,21 @@ kind: Namespace
 metadata:
   name: can-efb
 ---
+# VFR 地面瓦片（scripts/build-vfr-tiles/ 生成）。app 的两个副本和滚动更新时多出来的
+# 那一个都只读挂着，灌数据的临时 Pod（deploy/tiles-loader.yaml）读写挂着，所以是
+# ReadWriteMany。一份约 1–3 GB，卷上留新旧两个版本目录。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: can-efb-tiles
+  namespace: can-efb
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 10Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -72,6 +87,10 @@ spec:
           imagePullPolicy: Always
           ports:
             - containerPort: 4321
+          volumeMounts:
+            - name: tiles
+              mountPath: /data/tiles
+              readOnly: true
           env:
             # 数据全部来自 can-api。
             - name: CAN_API_ORIGIN
@@ -87,6 +106,11 @@ spec:
             # 是 http://，浏览器发的是 https://，永远对不上。
             - name: PUBLIC_ORIGIN
               value: https://efb.ceruleanavi.net
+            # VFR 地面瓦片用哪个版本（/data/tiles/<版本>/）。换数据：先把新版本目录灌进
+            # 卷（deploy/tiles-loader.yaml），再改这里。空串是还没有数据：VFR 图照常出，
+            # 地面底图挂失败提示。
+            - name: VFR_TILES_VERSION
+              value: ""
           # 探的是 /healthz，不是 /。`/` 在这个站上会先问一次 can-api 再 302，
           # 拿它当探活等于每 10 秒给上游加一次白流量，而且会把上游的抖动放大成
           # 自己的 Pod 重启。详见 src/pages/healthz.ts。
@@ -133,6 +157,11 @@ spec:
               type: RuntimeDefault
             capabilities:
               drop: ["ALL"]
+      volumes:
+        - name: tiles
+          persistentVolumeClaim:
+            claimName: can-efb-tiles
+            readOnly: true
 ---
 apiVersion: v1
 kind: Service

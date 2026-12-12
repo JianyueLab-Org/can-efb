@@ -1,0 +1,161 @@
+# VFR 航图的地面底图（can-efb）。planetiler 0.11 的自定义 schema；build.sh 调用。
+# 图层名和 kind 的取值要和 src/lib/chartStyle.ts 的 vfr-* 图层对上。
+schema_name: CAN VFR ground
+schema_description: Ground basemap for the can-efb VFR chart
+attribution: <a href="https://www.openstreetmap.org/copyright" target="_blank">&copy; OpenStreetMap contributors</a>
+args:
+  osm_path:
+    description: 合并后的 OSM 抽取
+    default: region.osm.pbf
+  ocean_path:
+    description: osmdata 的 water-polygons-split-3857.zip
+    default: water-polygons-split-3857.zip
+sources:
+  osm:
+    type: osm
+    local_path: "${ args.osm_path }"
+  ocean:
+    type: shapefile
+    local_path: "${ args.ocean_path }"
+    projection: EPSG:3857
+layers:
+  - id: water
+    features:
+      - source: ocean
+        geometry: polygon
+        attributes:
+          - key: kind
+            value: sea
+      - source: osm
+        geometry: polygon
+        min_zoom: 6
+        include_when:
+          natural: [water]
+          waterway: [riverbank]
+          landuse: [reservoir]
+        attributes:
+          - key: kind
+            value: lake
+    tile_post_process:
+      merge_polygons:
+        min_area: 1
+  - id: waterway
+    features:
+      - source: osm
+        geometry: line
+        min_zoom: 7
+        include_when:
+          waterway: [river, canal]
+        attributes:
+          - key: kind
+            type: match_value
+    tile_post_process:
+      merge_line_strings:
+        min_length: 1
+        tolerance: 1
+        buffer: 5
+  - id: landcover
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 7
+        include_when:
+          landuse: [forest]
+          natural: [wood]
+        attributes:
+          - key: kind
+            value: forest
+      - source: osm
+        geometry: polygon
+        min_zoom: 7
+        include_when:
+          landuse: [residential, commercial, industrial, retail]
+        attributes:
+          - key: kind
+            value: urban
+    tile_post_process:
+      merge_polygons:
+        min_area: 2
+  - id: road
+    features:
+      - source: osm
+        geometry: line
+        min_zoom: 5
+        include_when:
+          highway: [motorway]
+        attributes:
+          - key: kind
+            value: motorway
+      - source: osm
+        geometry: line
+        min_zoom: 6
+        include_when:
+          highway: [trunk]
+        attributes:
+          - key: kind
+            value: trunk
+      - source: osm
+        geometry: line
+        min_zoom: 8
+        include_when:
+          highway: [primary]
+        attributes:
+          - key: kind
+            value: primary
+    tile_post_process:
+      merge_line_strings:
+        min_length: 1
+        tolerance: 1
+        buffer: 5
+  - id: rail
+    features:
+      - source: osm
+        geometry: line
+        min_zoom: 8
+        include_when:
+          railway: [rail]
+        exclude_when:
+          service: [yard, siding, spur, crossover]
+    tile_post_process:
+      merge_line_strings:
+        min_length: 1
+        tolerance: 1
+        buffer: 5
+  - id: place
+    features:
+      - source: osm
+        geometry: point
+        min_zoom: 4
+        include_when:
+          place: [city]
+        attributes:
+          - key: kind
+            value: city
+          - key: name
+          - key: name_en
+            tag_value: name:en
+      - source: osm
+        geometry: point
+        min_zoom: 8
+        include_when:
+          place: [town]
+        attributes:
+          - key: kind
+            value: town
+          - key: name
+          - key: name_en
+            tag_value: name:en
+  - id: aeroway
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 8
+        include_when:
+          aeroway: [aerodrome]
+  - id: power
+    features:
+      - source: osm
+        geometry: line
+        min_zoom: 9
+        include_when:
+          power: [line]

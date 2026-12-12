@@ -178,3 +178,18 @@ describe("writePrefs", () => {
     expect(() => writePrefs(DEFAULT_PREFS, throwing)).not.toThrow();
   });
 });
+
+describe("VFR 航图偏好", () => {
+  test("存的是 vfr 就读回 vfr", () => {
+    const storage = memoryStorage();
+    writePrefs({ ...DEFAULT_PREFS, chart: "vfr" }, storage);
+    expect(readPrefs(storage).chart).toBe("vfr");
+  });
+
+  test("旧的 airway 键只折算 high / low，从来没有过 vfr", () => {
+    const read = (airway: string) =>
+      readPrefs(memoryStorage({ [PREF_KEY]: JSON.stringify({ airway }) }));
+    expect(read("vfr").chart).toBe(DEFAULT_PREFS.chart);
+    expect(read("high").chart).toBe("high");
+  });
+});

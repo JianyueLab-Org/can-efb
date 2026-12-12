@@ -411,7 +411,8 @@
         "ctr": "管制区",
         "app": "進入",
         "restricted": "制限区域",
-        "oceanic": "洋上トラック"
+        "oceanic": "洋上トラック",
+        "ground": "地上ベースマップ"
       },
       "failure": {
         "init": "地図を起動できませんでした。ページを再読み込みしてください。それでも駄目な場合はコンソールのエラーをお送りください。",
@@ -430,7 +431,8 @@
       },
       "chart": {
         "high": "IFR High",
-        "low": "IFR Low"
+        "low": "IFR Low",
+        "vfr": "VFR"
       },
       "weather": {
         "light": "弱い雨",
@@ -445,7 +447,8 @@
         "label": "地図ツール",
         "high": "HIGH",
         "low": "LOW",
-        "chartSwitch": "{current}（{next} に切り替え）",
+        "vfr": "VFR",
+        "chart": "チャート",
         "focus": "ルート集中表示",
         "focusShort": "集中",
         "focusHint": "ルート集中表示：計画外の航空路とウェイポイントを薄くし、オンライン管制と天気を表示します",

@@ -3,9 +3,10 @@ import {
   IFR_SPLIT_M,
   airspaceOnChart,
   airspacesOnChart,
-  isIfrChart,
+  airwayLevelOf,
+  isEnrouteChart,
   parseLimitM,
-} from "@/lib/ifrChart";
+} from "@/lib/enrouteChart";
 
 describe("parseLimitM", () => {
   test("can-db 的米：下限 0 是地面，上限 0 / null 是不封顶", () => {
@@ -59,6 +60,22 @@ describe("airspaceOnChart", () => {
     expect(IFR_SPLIT_M).toBe(6000);
   });
 
+  test("VFR 和低空图筛的是同一组", () => {
+    const zones = [
+      zone(0, 3000),
+      zone(5999, 9000),
+      zone(6000, 12000),
+      zone(null, null),
+      zone(8000, null),
+    ];
+    for (const z of zones) {
+      expect(airspaceOnChart(z, "vfr")).toBe(airspaceOnChart(z, "low"));
+    }
+    expect(airspacesOnChart(zones, "vfr")).toEqual(
+      airspacesOnChart(zones, "low"),
+    );
+  });
+
   test("整块在分界以下：只上低空图", () => {
     const z = zone(0, 3000);
     expect(airspaceOnChart(z, "low")).toBe(true);
@@ -102,11 +119,20 @@ describe("airspaceOnChart", () => {
   });
 });
 
-describe("isIfrChart", () => {
-  test("只认 high / low", () => {
-    expect(isIfrChart("high")).toBe(true);
-    expect(isIfrChart("low")).toBe(true);
-    expect(isIfrChart("off")).toBe(false);
-    expect(isIfrChart(undefined)).toBe(false);
+describe("isEnrouteChart", () => {
+  test("认 high / low / vfr", () => {
+    expect(isEnrouteChart("high")).toBe(true);
+    expect(isEnrouteChart("low")).toBe(true);
+    expect(isEnrouteChart("vfr")).toBe(true);
+    expect(isEnrouteChart("medium")).toBe(false);
+    expect(isEnrouteChart(undefined)).toBe(false);
+  });
+});
+
+describe("airwayLevelOf", () => {
+  test("IFR 两张图各取各的航路层，VFR 不取航路", () => {
+    expect(airwayLevelOf("high")).toBe("high");
+    expect(airwayLevelOf("low")).toBe("low");
+    expect(airwayLevelOf("vfr")).toBeNull();
   });
 });

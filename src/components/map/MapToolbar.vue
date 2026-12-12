@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * 模式条下面那一列按钮：IFR 高 / 低空、专注、图层、3D、定位到我。
+ * 模式条下面那一列按钮：航图三选一（HIGH / LOW / VFR）、专注、图层、3D、定位到我。
  *
  * 可见区够宽时（`.map-overlay` 容器 ≥ 30rem）每颗按钮图标下面写一个短名字，和模式条
  * 一样是带字的；窄了只剩图标，名字在 `aria-label` 和 `title`。
  *
- * 专注（`routeFocus`）：计划以外的航路网压淡，打开时顺带打开管制和天气。它和 HIGH /
- * LOW 挨着，都是「这张图画成什么样」。
+ * 专注（`routeFocus`）：计划以外的航路网压淡，打开时顺带打开管制和天气。它和航图
+ * 那一组挨着，都是「这张图画成什么样」。
  *
  * 图层按钮向右弹出静态那几层，分三组：导航（航路、导航台、大洋航迹）、空域（情报区、
  * 区域、进近、限制区）、地形（MORA）。哪一层没取到，就在那一层下面说，带重试；菜单
@@ -20,7 +20,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { Icon } from "@jianyuelab-org/can-ui";
 import type { LayerId } from "@/components/map/useLayerNotice";
 import type { ChartLayerToggle } from "@/components/map/useChartLayers";
-import type { IfrChart } from "@/lib/ifrChart";
+import type { EnrouteChart } from "@/lib/enrouteChart";
+import { nextRadioIndex } from "@/lib/tabs";
 
 export type LayerGroup = "navigation" | "airspace" | "terrain" | "view";
 
@@ -37,14 +38,16 @@ export interface MapToolbarText {
   locate: string;
   /** 按钮上的短名字。 */
   locateShort: string;
-  /** 按钮上那两行的第一行。 */
+  /** 航图按钮上的短名。 */
   high: string;
   low: string;
-  /** 两张航图的全名，读屏和 title 用。 */
+  vfr: string;
+  /** 三张航图的全名，读屏和 title 用。 */
   chartHigh: string;
   chartLow: string;
-  /** 带 `{current}`、`{next}`。 */
-  chartSwitch: string;
+  chartVfr: string;
+  /** 航图那一组的名字。 */
+  chart: string;
   /** 专注航路：按钮的名字、按钮上的短名字、title 里的那句说明。 */
   focus: string;
   focusShort: string;
@@ -54,10 +57,10 @@ export interface MapToolbarText {
 }
 
 const props = defineProps<{
-  labels: Record<ChartLayerToggle, string>;
+  labels: Record<ChartLayerToggle | "ground", string>;
   on: Record<ChartLayerToggle, boolean>;
   /** 当前航图：管航路、航路点和禁区一族画哪些。 */
-  chart: IfrChart;
+  chart: EnrouteChart;
   routeFocus: boolean;
   busy: { airways: boolean; other: boolean };
   /** 没取到的那几层（全部；这里只认静态那几层）。 */
@@ -72,7 +75,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggle: [ChartLayerToggle];
-  chart: [IfrChart];
+  chart: [EnrouteChart];
   focus: [];
   retry: [LayerId];
   view3d: [];
@@ -94,10 +97,10 @@ const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
 const flyout = ref<HTMLElement | null>(null);
 
-/** 静态那几层里没取到的。 */
+/** 图层菜单那一侧没取到的：静态几层，加 VFR 的地面底图。 */
 const staticFailures = computed(() =>
   props.failures.filter(
-    (f): f is ChartLayerToggle => f !== "live" && f !== "weather",
+    (f): f is ChartLayerToggle | "ground" => f !== "live" && f !== "weather",
   ),
 );
 
@@ -111,19 +114,35 @@ const layersName = computed(() =>
   ].join(" · "),
 );
 
-const nextChart = computed<IfrChart>(() =>
-  props.chart === "high" ? "low" : "high",
-);
+const CHARTS: readonly EnrouteChart[] = ["high", "low", "vfr"];
 
-function chartTitle(c: IfrChart): string {
-  return c === "high" ? props.text.chartHigh : props.text.chartLow;
+function chartTitle(c: EnrouteChart): string {
+  if (c === "high") return props.text.chartHigh;
+  if (c === "low") return props.text.chartLow;
+  return props.text.chartVfr;
 }
 
-const chartName = computed(() =>
-  props.text.chartSwitch
-    .replace("{current}", chartTitle(props.chart))
-    .replace("{next}", chartTitle(nextChart.value)),
-);
+function chartShort(c: EnrouteChart): string {
+  if (c === "high") return props.text.high;
+  if (c === "low") return props.text.low;
+  return props.text.vfr;
+}
+
+/** 单选组：方向键直接选中并把焦点挪过去（roving tabindex）。 */
+async function onChartKey(event: KeyboardEvent) {
+  const next = nextRadioIndex(
+    event.key,
+    CHARTS.indexOf(props.chart),
+    CHARTS.length,
+  );
+  if (next === null) return;
+  event.preventDefault();
+  // currentTarget 在事件派发完就变成 null，要在 await 之前取下来
+  const group = event.currentTarget as HTMLElement;
+  emit("chart", CHARTS[next]);
+  await nextTick();
+  group.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+}
 
 const locateName = computed(() =>
   props.own ? `${props.text.locate} ${props.own.callsign}` : props.text.locate,
@@ -191,17 +210,30 @@ onBeforeUnmount(() => {
     :aria-label="text.label"
     @focusout="onFocusout"
   >
-    <!-- IFR 高空 / 低空：按一下换到另一张。航路关着也管禁区一族，所以一直在。 -->
-    <button
-      type="button"
-      class="map-tool-btn map-tool-chart"
-      :aria-label="chartName"
-      :title="chartName"
-      @click="emit('chart', nextChart)"
+    <!-- 航图三选一。航路关着也管禁区一族和地面底图，所以一直在。 -->
+    <div
+      class="map-tool-charts"
+      role="radiogroup"
+      :aria-label="text.chart"
+      @keydown="onChartKey"
     >
-      <span>{{ chart === "high" ? text.high : text.low }}</span>
-      <span>IFR</span>
-    </button>
+      <button
+        v-for="c in CHARTS"
+        :key="c"
+        type="button"
+        role="radio"
+        class="map-tool-btn map-tool-chart"
+        :class="{ 'is-on': chart === c }"
+        :aria-checked="chart === c"
+        :tabindex="chart === c ? 0 : -1"
+        :aria-label="chartTitle(c)"
+        :title="chartTitle(c)"
+        @click="emit('chart', c)"
+      >
+        <span>{{ chartShort(c) }}</span>
+        <span v-if="c !== 'vfr'">IFR</span>
+      </button>
+    </div>
 
     <!-- 专注航路：计划以外的航路网压淡。 -->
     <button
@@ -290,6 +322,21 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </template>
+        </div>
+        <!-- 地面底图不在任何一组里（没有开关，跟着 VFR 图走），没取到时单独挂一行。 -->
+        <div
+          v-if="staticFailures.includes('ground')"
+          class="map-layer-failure"
+          role="status"
+        >
+          <span>{{ text.layerFailed.replace("{layer}", labels.ground) }}</span>
+          <button
+            type="button"
+            class="link shrink-0"
+            @click="emit('retry', 'ground')"
+          >
+            {{ text.retry }}
+          </button>
         </div>
         <!-- 手机上 3D 在这里，不占工具栏的一格。 -->
         <div
