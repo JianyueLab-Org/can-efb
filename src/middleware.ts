@@ -21,17 +21,19 @@ import { isPublicRoute } from "@/server/publicRoute";
  * 的那一页 —— can-web 那边有一份显式白名单接住它，这个域在名单上。
  */
 /**
- * 不问会话、也不重定向的两条路径。
+ * 不问会话、也不重定向的路径。
  *
  * - `/api/` 是本站的反代，它自己有白名单，而且调用方要的是状态码不是 302 ——
  *   把一个 fetch 重定向到登录页，岛屿拿到的会是一段 HTML。
  * - `/healthz` 是探活，理由写在那个文件里：它必须能在 can-api 挂掉时照样回
  *   200，否则上游一抖，kubelet 就会把这边的 Pod 一起滚掉。
  * - `/health` 给外部可用性监控，探 can-api，不给探针用。
+ * - `/tiles/` 是 VFR 地面瓦片：公开的 OSM 和地形数据，要能被 Cloudflare 缓存。
  */
 function isUnguarded(pathname: string): boolean {
   return (
     pathname.startsWith("/api/") ||
+    pathname.startsWith("/tiles/") ||
     pathname === "/healthz" ||
     pathname === "/health"
   );

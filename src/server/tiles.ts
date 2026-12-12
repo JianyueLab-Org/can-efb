@@ -1,0 +1,134 @@
+/**
+ * VFR 地面瓦片：从 PMTiles 归档里取一块。
+ *
+ * 归档在 `<VFR_TILES_DIR>/<版本>/vfr-<name>.pmtiles`，由 `scripts/build-vfr-tiles/`
+ * 生成、经 `deploy/tiles-loader.yaml` 灌进卷里。版本写在地址里，所以每块瓦片都
+ * 是不可变的，长缓存。
+ *
+ * 状态码：
+ * - 200：有这块。
+ * - 404：文件里没有这块（海面、范围外、超出这一份的最大缩放）。MapLibre 把瓦片的
+ *   404 当成没有数据。不回 204：空响应会被解成 1×1 的图，对 raster-dem 是一块错的
+ *   高程。
+ * - 503：文件不在。不缓存；地图收到 `error` 事件，挂失败提示。
+ */
+import { open, type FileHandle } from "node:fs/promises";
+import { join } from "node:path";
+import { PMTiles, TileType, type RangeResponse, type Source } from "pmtiles";
+
+export const VFR_MAX_ZOOM = 11;
+
+export type TileSetName = "ground" | "dem";
+
+export interface TileRequest {
+  name: TileSetName;
+  /** 八位构建日期。 */
+  version: string;
+  z: number;
+  x: number;
+  y: number;
+}
+
+const SET = /^(ground|dem)@(\d{8})$/;
+const INT = /^\d{1,4}$/;
+
+export function parseTileRequest(
+  set?: string,
+  z?: string,
+  x?: string,
+  y?: string,
+): TileRequest | null {
+  const m = set?.match(SET);
+  if (!m || !z || !x || !y) return null;
+  if (!INT.test(z) || !INT.test(x) || !INT.test(y)) return null;
+  const tz = Number(z);
+  const tx = Number(x);
+  const ty = Number(y);
+  if (tz > VFR_MAX_ZOOM) return null;
+  const span = 2 ** tz;
+  if (tx >= span || ty >= span) return null;
+  return { name: m[1] as TileSetName, version: m[2], z: tz, x: tx, y: ty };
+}
+
+/**
+ * Node 的文件句柄当 PMTiles 的 `Source`。库自带的 `FileSource` 是浏览器的 File
+ * API。句柄第一次读时才开，开失败就忘掉，下次重开（文件可能刚灌进去）。
+ */
+export class NodeFileSource implements Source {
+  private handle: Promise<FileHandle> | null = null;
+
+  constructor(private readonly path: string) {}
+
+  getKey(): string {
+    return this.path;
+  }
+
+  private file(): Promise<FileHandle> {
+    this.handle ??= open(this.path, "r").catch((error: unknown) => {
+      this.handle = null;
+      throw error;
+    });
+    return this.handle;
+  }
+
+  async getBytes(offset: number, length: number): Promise<RangeResponse> {
+    const fh = await this.file();
+    const buf = Buffer.alloc(length);
+    const { bytesRead } = await fh.read(buf, 0, length, offset);
+    return {
+      data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + bytesRead),
+    };
+  }
+}
+
+/** 打开过的归档，按路径复用：头和目录 PMTiles 自己缓存着。 */
+const archives = new Map<string, PMTiles>();
+
+function archive(path: string): PMTiles {
+  let a = archives.get(path);
+  if (!a) {
+    a = new PMTiles(new NodeFileSource(path));
+    archives.set(path, a);
+  }
+  return a;
+}
+
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+const CONTENT_TYPE: Partial<Record<TileType, string>> = {
+  [TileType.Mvt]: "application/x-protobuf",
+  [TileType.Png]: "image/png",
+};
+
+export async function tileResponse(
+  req: TileRequest,
+  dir: string,
+): Promise<Response> {
+  const path = join(dir, req.version, `vfr-${req.name}.pmtiles`);
+  const a = archive(path);
+  try {
+    const header = await a.getHeader();
+    const tile = await a.getZxy(req.z, req.x, req.y);
+    if (!tile) {
+      return new Response(null, {
+        status: 404,
+        headers: { "cache-control": IMMUTABLE },
+      });
+    }
+    return new Response(tile.data, {
+      status: 200,
+      headers: {
+        "content-type":
+          CONTENT_TYPE[header.tileType] ?? "application/octet-stream",
+        "cache-control": IMMUTABLE,
+      },
+    });
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== "ENOENT") throw error;
+    archives.delete(path);
+    return Response.json(
+      { error: "tiles_missing", message: "VFR 瓦片文件不在。" },
+      { status: 503, headers: { "cache-control": "no-store" } },
+    );
+  }
+}
