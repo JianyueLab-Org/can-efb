@@ -65,7 +65,7 @@
     "pages": {
       "dashboard": {
         "title": "概览",
-        "description": "这一次飞行需要先看的几件事：计划、天气、通告。"
+        "description": "这一次飞行需要先看的几件事：计划、起降天气、在线管制与 ATIS。"
       },
       "flightplan": {
         "title": "飞行计划",
@@ -73,15 +73,15 @@
       },
       "route": {
         "title": "航路",
-        "description": "航路规划与校验。"
+        "description": "生成一条航路并选跑道与进离场程序，或把航路串展开成航路点。"
       },
       "airports": {
         "title": "机场",
-        "description": "跑道、频率、滑行道与停机位。"
+        "description": "按代号查机场：跑道、METAR、机位数与航图。"
       },
       "settings": {
         "title": "设置",
-        "description": "单位、主题、语言与账户。"
+        "description": "账户、本机偏好、SimBrief 绑定与键盘快捷键。"
       }
     },
     "common": {
@@ -134,8 +134,10 @@
         "refile": "更新计划",
         "filing": "提交中…",
         "delete": "撤销计划",
-        "import": "从 SimBrief 导入",
-        "recheck": "重新检查"
+        "import": "导入最新 OFP",
+        "recheck": "重新检查",
+        "discardDraft": "放弃草稿",
+        "replace": "用 {callsign} 替换已提交的计划"
       },
       "status": {
         "filed": "已提交",
@@ -151,7 +153,8 @@
         "invalid": "有几项填得不对，看一下下面标红的字段。",
         "tracked": "这架航空器的雷达标牌正由 {controller} 占用，计划要由该管制员修改。",
         "notLinked": "还没有绑定 SimBrief 账号，去设置里绑一个。",
-        "rechecked": "已重新读取并解锁。若管制员仍占着标牌，下次提交时会再次提示。"
+        "rechecked": "已重新读取并解锁。若管制员仍占着标牌，下次提交时会再次提示。",
+        "discarded": "已放弃草稿，表单回到已提交的计划。"
       },
       "errors": {
         "callsign": "呼号格式不对。",
@@ -181,7 +184,8 @@
       },
       "sections": {
         "flight": "航班",
-        "route": "航路与备注"
+        "route": "航路与备注",
+        "simbrief": "SimBrief"
       },
       "import": {
         "hint": "从你绑定的 SimBrief 账号取最新的 OFP，填进表单，不会自动提交。"
@@ -190,7 +194,13 @@
         "label": "正在填写：{from} → {to}",
         "forbidden": "航路预览要航图权限，你暂时没有；不影响提交。",
         "failed": "没能读取航路预览 —— 这不代表航路有误。",
-        "empty": "这串航路里没有能在图上找到的点。"
+        "empty": "这串航路里没有能在图上找到的点。",
+        "draftLabel": "预览草稿，尚未提交：{from} → {to}"
+      },
+      "diff": {
+        "title": "草稿与已提交的计划不同",
+        "hint": "提交之前，网上挂着的仍是已提交的那份。",
+        "blank": "未填"
       }
     },
     "route": {
@@ -223,7 +233,7 @@
         "title": "生成航路",
         "from": "起飞机场",
         "to": "落地机场",
-        "level": "巡航高度（英尺，可留空）",
+        "level": "巡航高度层（可留空）",
         "action": "生成",
         "working": "生成中…",
         "published": "汇编发布的走法",
@@ -245,7 +255,10 @@
         "forbidden": {
           "title": "没有航行资料权限",
           "body": "生成航路要读资料库。这是权限，不是故障 —— 向所在管制分区申请开通。"
-        }
+        },
+        "levelHint": "写法和飞行计划一致：FL350、S1190，或英尺数。",
+        "levelFt": "按 {ft} ft 选航路。",
+        "levelInvalid": "读不出这个高度。写成 FL350、S1190，或英尺数（如 35000）。"
       },
       "expand": {
         "title": "展开航路字符串",
@@ -264,8 +277,8 @@
         "pickRunway": "未选跑道：图上和腿表按其中一种走法示意，选定跑道后按跑道画。",
         "none": "不选",
         "approachNote": "进近不写进航路串（管制员给），选了只影响图上和下面的腿表。",
-        "sidGap": "这条离场程序接不上航路 —— 它结束于，而航路从这里起：",
-        "starGap": "这条进场程序接不上航路 —— 航路结束于，而它从这里起：",
+        "sidGap": "这条离场程序结束于 {end}，航路却从 {start} 起 —— 接不上。",
+        "starGap": "航路结束于 {end}，这条进场程序却从 {start} 起 —— 接不上。",
         "noFix": "这条腿没有定位点（终止在高度或航向上）",
         "rawNote": "高度与速度限制是汇编的编码原文，未作解读。",
         "kind": {
@@ -288,10 +301,15 @@
           "tail": "顺风 {kt} kt",
           "crossLeft": "左侧风 {kt} kt",
           "crossRight": "右侧风 {kt} kt",
-          "failed": "没能读取 METAR，跑道不显示风分量。"
+          "failed": "没能读取 METAR，跑道不显示风分量。",
+          "calm": "静风",
+          "intoWind": "顶风",
+          "tailRunway": "跑道 {runway} 此刻顺风 {kt} kt，超过 {limit} kt。",
+          "tailProcedure": "{procedure} 只服务 {runways}，此刻都是顺风，超过 {limit} kt。"
         }
       },
-      "planFailed": "没能读取你的飞行计划，稍后再试 —— 这不代表你没有计划。"
+      "planFailed": "没能读取你的飞行计划，稍后再试 —— 这不代表你没有计划。",
+      "example": "如 {value}"
     },
     "dashboard": {
       "greeting": "{name}，欢迎回来。",
@@ -322,7 +340,10 @@
         "count": "{count} 个席位",
         "loading": "读取中…",
         "none": "当前没有管制员在线。",
-        "failed": "没能读取在线管制名单 —— 这不代表没有人在线。"
+        "failed": "没能读取在线管制名单 —— 这不代表没有人在线。",
+        "updated": "更新于 {time}",
+        "refresh": "刷新在线管制",
+        "refreshFailed": "刷新失败，下面是 {time} 的名单。"
       },
       "atis": {
         "title": "ATIS 通播"
@@ -351,10 +372,28 @@
       "local": {
         "title": "本机偏好",
         "hint": "只存在这台设备上，不会同步到账户。",
-        "hideNaip": "不使用受限汇编",
-        "hideNaipHint": "所有航行资料都按 1–2 级取，也就是全站不用 NAIP：航图各图层、跑道、机场地面、进离场程序和航路生成都一样。结果可以给看不到那一份的人。默认开启，关掉才会用到 NAIP。",
         "theme": "主题与语言",
-        "themeHint": "只影响这台设备。"
+        "themeHint": "只影响这台设备。",
+        "showNaip": "显示受限汇编（NAIP）",
+        "showNaipHint": "打开后航行资料按你的权限级别取，含 NAIP 汇编：航图各图层、跑道、机场地面、进离场程序和航路生成都一样。关着时全站按 1–2 级取，结果可以给看不到 NAIP 的人。默认关闭。",
+        "themeCurrent": "外观：{mode}",
+        "languageCurrent": "语言：{language}"
+      },
+      "shortcuts": {
+        "title": "键盘快捷键",
+        "hint": "焦点在对应的区域里时才生效。",
+        "global": "全站",
+        "palette": "打开命令面板",
+        "pinboard": "钉板",
+        "pinMove": "上一张 / 下一张航图",
+        "pinEnds": "第一张 / 最后一张",
+        "pinOpen": "打开航图",
+        "viewer": "航图查看器",
+        "zoom": "放大 / 缩小",
+        "fit": "整页",
+        "prevNext": "上一张 / 下一张钉住的航图",
+        "night": "夜间模式",
+        "close": "关闭查看器"
       }
     },
     "map": {
@@ -406,7 +445,17 @@
         "label": "地图工具",
         "high": "HIGH",
         "low": "LOW",
-        "chartSwitch": "{current}，点按切换到{next}"
+        "chartSwitch": "{current}，点按切换到{next}",
+        "focus": "专注航路",
+        "focusShort": "专注",
+        "focusHint": "专注航路：淡化计划以外的航路和航路点，并打开在线管制和天气",
+        "locateShort": "定位",
+        "groups": {
+          "navigation": "导航",
+          "airspace": "空域",
+          "terrain": "地形",
+          "view": "视图"
+        }
       },
       "pinboard": {
         "label": "钉住的航图",
@@ -423,7 +472,9 @@
           "needsAccess": "需 3 级权限",
           "hidden": "已隐藏",
           "empty": "无航图"
-        }
+        },
+        "tab": "{icao} {chart}",
+        "tabAuto": "{icao} {chart}，自动钉住"
       },
       "atc": {
         "close": "关闭",
@@ -507,7 +558,7 @@
         },
         "hidden": {
           "title": "受限汇编已隐藏",
-          "body": "航图来自 NAIP 汇编，而设置里开着「不使用受限汇编」。关掉它就能看到。",
+          "body": "航图来自 NAIP 汇编，而设置里的「显示受限汇编（NAIP）」是关着的。打开它就能看到。",
           "action": "打开设置"
         },
         "unconfigured": {
@@ -527,7 +578,10 @@
           "page": "{page} / {total}",
           "loading": "正在打开航图…",
           "failed": "没能打开这张航图。",
-          "notFound": "这张航图已经不在资料库里了。"
+          "notFound": "这张航图已经不在资料库里了。",
+          "prevChart": "上一张钉住的航图",
+          "nextChart": "下一张钉住的航图",
+          "pinnedCharts": "钉住的航图"
         },
         "pins": {
           "title": "本次飞行的航图",
@@ -535,15 +589,22 @@
           "departure": "起飞",
           "arrival": "落地",
           "alternate": "备降",
-          "pin": "钉住",
           "auto": "自动",
           "pinnedNone": "还没有钉住的航图。",
           "all": "全部航图（{count}）",
           "unmatched": "没有匹配 {procedure} 的航图，请从下面的列表里选。",
           "noPlan": "还没有提交飞行计划。钉住的航图跟着计划走。",
           "noPlanAction": "去提交飞行计划",
-          "planFailed": "没能读取飞行计划 —— 这不代表没有。"
+          "planFailed": "没能读取飞行计划 —— 这不代表没有。",
+          "pinLabel": "钉住 {icao} {chart}（{role}）",
+          "autoHint": "圆点表示自动钉住：按飞行计划的航路和所选程序挑出，可以取消。"
         }
+      },
+      "quick": {
+        "title": "本次飞行的机场",
+        "departure": "起飞",
+        "arrival": "落地",
+        "alternate": "备降"
       }
     }
   }

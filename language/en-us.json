@@ -65,7 +65,7 @@
     "pages": {
       "dashboard": {
         "title": "Overview",
-        "description": "What this flight needs first: the plan, the weather, the notices."
+        "description": "What this flight needs first: the plan, departure and arrival weather, online ATC and ATIS."
       },
       "flightplan": {
         "title": "Flight plan",
@@ -73,15 +73,15 @@
       },
       "route": {
         "title": "Route",
-        "description": "Route planning and validation."
+        "description": "Generate a route and pick runways and procedures, or expand a route string into waypoints."
       },
       "airports": {
         "title": "Airports",
-        "description": "Runways, frequencies, taxiways and stands."
+        "description": "Look up an airport: runways, METAR, stand count and charts."
       },
       "settings": {
         "title": "Settings",
-        "description": "Units, theme, language and account."
+        "description": "Account, device preferences, SimBrief link and keyboard shortcuts."
       }
     },
     "common": {
@@ -134,8 +134,10 @@
         "refile": "Update plan",
         "filing": "Filing…",
         "delete": "Withdraw plan",
-        "import": "Import from SimBrief",
-        "recheck": "Check again"
+        "import": "Import latest OFP",
+        "recheck": "Check again",
+        "discardDraft": "Discard draft",
+        "replace": "Replace filed plan with {callsign}"
       },
       "status": {
         "filed": "Filed",
@@ -151,7 +153,8 @@
         "invalid": "Some fields need fixing; see the ones marked below.",
         "tracked": "{controller} is holding this aircraft's radar track, so the plan is theirs to amend.",
         "notLinked": "No SimBrief account linked yet — link one in Settings.",
-        "rechecked": "Reloaded and unlocked. If a controller still holds the track, filing will say so again."
+        "rechecked": "Reloaded and unlocked. If a controller still holds the track, filing will say so again.",
+        "discarded": "Draft discarded. The form is back to the filed plan."
       },
       "errors": {
         "callsign": "Callsign format is not valid.",
@@ -181,7 +184,8 @@
       },
       "sections": {
         "flight": "Flight",
-        "route": "Route and remarks"
+        "route": "Route and remarks",
+        "simbrief": "SimBrief"
       },
       "import": {
         "hint": "Fetches the latest OFP from your linked SimBrief account into the form. Nothing is filed until you submit."
@@ -190,7 +194,13 @@
         "label": "Draft: {from} → {to}",
         "forbidden": "Previewing the route needs chart access, which you don't have yet. You can still file.",
         "failed": "Couldn't load the route preview — that doesn't mean the route is wrong.",
-        "empty": "None of the points in this route could be found on the map."
+        "empty": "None of the points in this route could be found on the map.",
+        "draftLabel": "Draft preview, not filed: {from} → {to}"
+      },
+      "diff": {
+        "title": "Draft differs from the filed plan",
+        "hint": "Until you submit, the network still sees the filed plan.",
+        "blank": "empty"
       }
     },
     "route": {
@@ -223,7 +233,7 @@
         "title": "Generate a route",
         "from": "Departure",
         "to": "Destination",
-        "level": "Cruise level (ft, optional)",
+        "level": "Cruise level (optional)",
         "action": "Generate",
         "working": "Working…",
         "published": "Published routing",
@@ -245,7 +255,10 @@
         "forbidden": {
           "title": "No aeronautical data access",
           "body": "Generating a route reads the aeronautical database. This is a permission, not a fault — ask your division to enable it."
-        }
+        },
+        "levelHint": "Written as in the flight plan: FL350, S1190, or feet.",
+        "levelFt": "Routes for {ft} ft.",
+        "levelInvalid": "Can't read this level. Write FL350, S1190, or feet (e.g. 35000)."
       },
       "expand": {
         "title": "Expand a route string",
@@ -264,8 +277,8 @@
         "pickRunway": "No runway selected: the map and leg table show one runway variant as an example. Pick a runway to draw the one for it.",
         "none": "None",
         "approachNote": "The approach is not written into the route string (ATC assigns it); picking one only changes the map and the leg table below.",
-        "sidGap": "This SID does not join the route — it ends at, and the route starts at:",
-        "starGap": "This STAR does not join the route — the route ends at, and it starts at:",
+        "sidGap": "This SID ends at {end}, but the route starts at {start} — they don't join.",
+        "starGap": "The route ends at {end}, but this STAR starts at {start} — they don't join.",
         "noFix": "This leg has no fix (it terminates on an altitude or a course)",
         "rawNote": "Altitude and speed constraints are the published encoding, verbatim and undecoded.",
         "kind": {
@@ -288,10 +301,15 @@
           "tail": "Tail {kt} kt",
           "crossLeft": "Cross {kt} kt L",
           "crossRight": "Cross {kt} kt R",
-          "failed": "Could not read the METAR; wind components are not shown."
+          "failed": "Could not read the METAR; wind components are not shown.",
+          "calm": "Calm",
+          "intoWind": "Into wind",
+          "tailRunway": "Runway {runway} has a {kt} kt tailwind right now, over {limit} kt.",
+          "tailProcedure": "{procedure} serves only {runways}, all with a tailwind over {limit} kt right now."
         }
       },
-      "planFailed": "Couldn't read your flight plan; try again later — this doesn't mean you have none."
+      "planFailed": "Couldn't read your flight plan; try again later — this doesn't mean you have none.",
+      "example": "e.g. {value}"
     },
     "dashboard": {
       "greeting": "Welcome back, {name}.",
@@ -322,7 +340,10 @@
         "count": "{count} online",
         "loading": "Loading…",
         "none": "No controllers are online.",
-        "failed": "Couldn't load the online controller list — this doesn't mean nobody is online."
+        "failed": "Couldn't load the online controller list — this doesn't mean nobody is online.",
+        "updated": "Updated {time}",
+        "refresh": "Refresh online ATC",
+        "refreshFailed": "Refresh failed; this is the list as of {time}."
       },
       "atis": {
         "title": "ATIS broadcasts"
@@ -351,10 +372,28 @@
       "local": {
         "title": "This device",
         "hint": "Stored on this device only; never synced to your account.",
-        "hideNaip": "Hide the restricted compilation",
-        "hideNaipHint": "Every AIP layer on this site uses tier 1–2 data only, leaving out NAIP: the chart layers, runways, airport ground, procedures and route generation alike. Anything you produce may be shared with members who do not hold that tier. On by default; turn it off to use NAIP.",
         "theme": "Theme and language",
-        "themeHint": "Applies to this device only."
+        "themeHint": "Applies to this device only.",
+        "showNaip": "Show the restricted compilation (NAIP)",
+        "showNaipHint": "When on, AIP data is read at your own access tier, NAIP included: the chart layers, runways, airport ground, procedures and route generation alike. When off, the whole site uses tier 1–2 data only, and anything you produce may be shared with members who cannot see NAIP. Off by default.",
+        "themeCurrent": "Appearance: {mode}",
+        "languageCurrent": "Language: {language}"
+      },
+      "shortcuts": {
+        "title": "Keyboard shortcuts",
+        "hint": "Each works while focus is in that area.",
+        "global": "Everywhere",
+        "palette": "Open the command palette",
+        "pinboard": "Pinboard",
+        "pinMove": "Previous / next chart",
+        "pinEnds": "First / last chart",
+        "pinOpen": "Open the chart",
+        "viewer": "Chart viewer",
+        "zoom": "Zoom in / out",
+        "fit": "Fit page",
+        "prevNext": "Previous / next pinned chart",
+        "night": "Night mode",
+        "close": "Close the viewer"
       }
     },
     "map": {
@@ -406,7 +445,17 @@
         "label": "Map tools",
         "high": "HIGH",
         "low": "LOW",
-        "chartSwitch": "{current}; switch to {next}"
+        "chartSwitch": "{current}; switch to {next}",
+        "focus": "Route focus",
+        "focusShort": "Focus",
+        "focusHint": "Route focus: fades airways and waypoints off your route and turns on online ATC and weather",
+        "locateShort": "Locate",
+        "groups": {
+          "navigation": "Navigation",
+          "airspace": "Airspace",
+          "terrain": "Terrain",
+          "view": "View"
+        }
       },
       "pinboard": {
         "label": "Pinned charts",
@@ -423,7 +472,9 @@
           "needsAccess": "Needs tier 3",
           "hidden": "Hidden",
           "empty": "No charts"
-        }
+        },
+        "tab": "{icao} {chart}",
+        "tabAuto": "{icao} {chart}, auto-pinned"
       },
       "atc": {
         "close": "Close",
@@ -507,7 +558,7 @@
         },
         "hidden": {
           "title": "The restricted compilation is hidden",
-          "body": "Charts come from the NAIP compilation, and \"Hide the restricted compilation\" is on in Settings. Turn it off to see them.",
+          "body": "Charts come from the NAIP compilation, and \"Show the restricted compilation (NAIP)\" is off in Settings. Turn it on to see them.",
           "action": "Open Settings"
         },
         "unconfigured": {
@@ -527,7 +578,10 @@
           "page": "{page} / {total}",
           "loading": "Opening chart…",
           "failed": "Couldn't open this chart.",
-          "notFound": "This chart is no longer in the database."
+          "notFound": "This chart is no longer in the database.",
+          "prevChart": "Previous pinned chart",
+          "nextChart": "Next pinned chart",
+          "pinnedCharts": "Pinned charts"
         },
         "pins": {
           "title": "Charts for this flight",
@@ -535,15 +589,22 @@
           "departure": "Departure",
           "arrival": "Arrival",
           "alternate": "Alternate",
-          "pin": "Pin",
           "auto": "Auto",
           "pinnedNone": "No pinned charts yet.",
           "all": "All charts ({count})",
           "unmatched": "No chart matched {procedure}; pick one from the list below.",
           "noPlan": "No flight plan filed. Pinned charts follow the flight plan.",
           "noPlanAction": "File a flight plan",
-          "planFailed": "Could not read the flight plan. That does not mean there is none."
+          "planFailed": "Could not read the flight plan. That does not mean there is none.",
+          "pinLabel": "Pin {icao} {chart} ({role})",
+          "autoHint": "A dot means auto-pinned: picked from the flight plan's route and your selected procedures. You can unpin it."
         }
+      },
+      "quick": {
+        "title": "This flight's airports",
+        "departure": "Departure",
+        "arrival": "Arrival",
+        "alternate": "Alternate"
       }
     }
   }

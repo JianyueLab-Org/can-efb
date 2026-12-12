@@ -48,8 +48,17 @@ import {
   writeSelection,
   type ProcedureSelection,
 } from "@/lib/procedureSelection";
-import { parseMetarWind, windComponents, type MetarWind } from "@/lib/wind";
+import {
+  allOverTailwind,
+  headwindTone,
+  intoWindRunways,
+  parseMetarWind,
+  TAILWIND_LIMIT_KT,
+  windComponents,
+  type MetarWind,
+} from "@/lib/wind";
 import StateCard from "@/components/ui/StateCard.vue";
+import { Icon } from "@jianyuelab-org/can-ui";
 import {
   composeRoutePoints,
   findRunway,
@@ -64,6 +73,7 @@ import {
   ProcedureError,
   rewriteRoute,
   runwayIdents,
+  runwayMatches,
   runwayTrueBearing,
   speedLimitText,
   trackEndIdent,
@@ -532,6 +542,117 @@ function crossText(row: RunwayRow): string {
     { kt: String(row.cross) },
   );
 }
+
+/** 一行跑道的尺寸和真方位：`3800×60 m · 179°T`。 */
+function runwayMeta(row: RunwayRow): string {
+  const parts: string[] = [];
+  if (row.lengthM) {
+    parts.push(`${row.lengthM}${row.widthM ? `×${row.widthM}` : ""} m`);
+  }
+  if (row.bearing != null) {
+    parts.push(`${Math.round(row.bearing).toString().padStart(3, "0")}°T`);
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * 风分量那一格。正侧风（顶风分量 0）只写侧风，不写「顶风 0 kt」。最顶风的那几条前面
+ * 已经有「顶风」标记，这里只写节数，不说两遍。
+ */
+function windText(row: RunwayRow, intoWind: boolean): string {
+  if (row.head == null) return "";
+  const along =
+    row.head > 0
+      ? intoWind
+        ? `${row.head} kt`
+        : t("route.procedures.wind.head", { kt: String(row.head) })
+      : row.head < 0
+        ? t("route.procedures.wind.tail", { kt: String(-row.head) })
+        : "";
+  return (
+    [along, crossText(row)].filter(Boolean).join(" · ") ||
+    t("route.procedures.wind.calm")
+  );
+}
+
+function intoWindOf(rows: RunwayRow[]): Set<string> {
+  return new Set(
+    intoWindRunways(rows.map((r) => ({ id: r.id, headKt: r.head }))),
+  );
+}
+const depIntoWind = computed(() => intoWindOf(depRunways.value));
+const arrIntoWind = computed(() => intoWindOf(arrRunways.value));
+
+/**
+ * 顺风超限的提示。选了跑道就只看那条；没选时看选中的程序服务的跑道，**全部**顺风超
+ * 限才提示（有一条能用就不算）。不限跑道的程序不判 —— 它不只服务顺风跑道。
+ */
+function tailwindWarnings(
+  rows: RunwayRow[],
+  runway: string,
+  options: (ProcedureOption | null)[],
+): string[] {
+  const limit = String(TAILWIND_LIMIT_KT);
+  if (runway) {
+    const head = rows.find((r) => r.id === runway)?.head ?? null;
+    return head != null && headwindTone(head) === "tail"
+      ? [
+          t("route.procedures.wind.tailRunway", {
+            runway,
+            kt: String(-head),
+            limit,
+          }),
+        ]
+      : [];
+  }
+  const out: string[] = [];
+  for (const o of options) {
+    if (!o || o.anyRunway) continue;
+    const served = rows.filter((r) =>
+      o.runways.some((code) => runwayMatches(code, r.id)),
+    );
+    if (allOverTailwind(served.map((r) => r.head))) {
+      out.push(
+        t("route.procedures.wind.tailProcedure", {
+          procedure: o.name,
+          runways: served.map((r) => r.id).join(" "),
+          limit,
+        }),
+      );
+    }
+  }
+  return out;
+}
+const depWarnings = computed(() =>
+  tailwindWarnings(depRunways.value, sel.value.depRunway, [sidOption.value]),
+);
+const arrWarnings = computed(() =>
+  tailwindWarnings(arrRunways.value, sel.value.arrRunway, [
+    starOption.value,
+    approachOption.value,
+  ]),
+);
+
+/**
+ * 一句带代号的话，拆成几段：代号那几段用等宽字。占位符先换成记号再切，译文里代号
+ * 摆在哪里都行。
+ */
+function sentence(
+  key: string,
+  values: Record<string, string>,
+): { text: string; code: boolean }[] {
+  const marks = Object.fromEntries(
+    Object.keys(values).map((k) => [k, `\u0000${k}\u0000`]),
+  );
+  return t(key, marks)
+    .split("\u0000")
+    .map((part, i) =>
+      i % 2
+        ? { text: values[part] ?? part, code: true }
+        : { text: part, code: false },
+    )
+    .filter((p) => p.text);
+}
 </script>
 
 <template>
@@ -577,7 +698,7 @@ function crossText(row: RunwayRow): string {
           <div
             role="radiogroup"
             :aria-label="t('route.procedures.runway')"
-            class="flex flex-col gap-1.5"
+            class="runway-list"
           >
             <button
               v-for="r in depRunways"
@@ -589,36 +710,25 @@ function crossText(row: RunwayRow): string {
               :class="{ 'is-selected': sel.depRunway === r.id }"
               @click="toggleRunway('depRunway', r.id)"
             >
-              <span class="font-mono text-base font-semibold text-ink">{{
-                r.id
-              }}</span>
-              <span class="runway-meta">
-                <template v-if="r.lengthM"
-                  >{{ r.lengthM
-                  }}<template v-if="r.widthM">×{{ r.widthM }}</template>
-                  m</template
+              <span class="runway-id">{{ r.id }}</span>
+              <span class="runway-meta">{{ runwayMeta(r) }}</span>
+              <span class="runway-wind">
+                <span v-if="depIntoWind.has(r.id)" class="into-wind">{{
+                  t("route.procedures.wind.intoWind")
+                }}</span>
+                <span
+                  v-if="r.head != null"
+                  class="wind-chip"
+                  :class="`is-${headwindTone(r.head)}`"
+                  >{{ windText(r, depIntoWind.has(r.id)) }}</span
                 >
-                <template v-if="r.bearing != null">
-                  ·
-                  {{
-                    Math.round(r.bearing).toString().padStart(3, "0")
-                  }}°T</template
-                >
-              </span>
-              <span
-                v-if="r.head != null"
-                class="wind-chip"
-                :class="r.head < 0 ? 'is-tail' : 'is-head'"
-              >
-                {{
-                  r.head < 0
-                    ? t("route.procedures.wind.tail", { kt: String(-r.head) })
-                    : t("route.procedures.wind.head", { kt: String(r.head) })
-                }}
-                <template v-if="r.cross"> · {{ crossText(r) }}</template>
               </span>
             </button>
           </div>
+          <p v-for="w in depWarnings" :key="w" class="tail-warning">
+            <Icon name="exclamationTriangle" class="mt-0.5 size-4 shrink-0" />
+            <span>{{ w }}</span>
+          </p>
 
           <label class="flex flex-col gap-1">
             <span class="text-xs text-muted"
@@ -670,7 +780,7 @@ function crossText(row: RunwayRow): string {
           <div
             role="radiogroup"
             :aria-label="t('route.procedures.runway')"
-            class="flex flex-col gap-1.5"
+            class="runway-list"
           >
             <button
               v-for="r in arrRunways"
@@ -682,36 +792,25 @@ function crossText(row: RunwayRow): string {
               :class="{ 'is-selected': sel.arrRunway === r.id }"
               @click="toggleRunway('arrRunway', r.id)"
             >
-              <span class="font-mono text-base font-semibold text-ink">{{
-                r.id
-              }}</span>
-              <span class="runway-meta">
-                <template v-if="r.lengthM"
-                  >{{ r.lengthM
-                  }}<template v-if="r.widthM">×{{ r.widthM }}</template>
-                  m</template
+              <span class="runway-id">{{ r.id }}</span>
+              <span class="runway-meta">{{ runwayMeta(r) }}</span>
+              <span class="runway-wind">
+                <span v-if="arrIntoWind.has(r.id)" class="into-wind">{{
+                  t("route.procedures.wind.intoWind")
+                }}</span>
+                <span
+                  v-if="r.head != null"
+                  class="wind-chip"
+                  :class="`is-${headwindTone(r.head)}`"
+                  >{{ windText(r, arrIntoWind.has(r.id)) }}</span
                 >
-                <template v-if="r.bearing != null">
-                  ·
-                  {{
-                    Math.round(r.bearing).toString().padStart(3, "0")
-                  }}°T</template
-                >
-              </span>
-              <span
-                v-if="r.head != null"
-                class="wind-chip"
-                :class="r.head < 0 ? 'is-tail' : 'is-head'"
-              >
-                {{
-                  r.head < 0
-                    ? t("route.procedures.wind.tail", { kt: String(-r.head) })
-                    : t("route.procedures.wind.head", { kt: String(r.head) })
-                }}
-                <template v-if="r.cross"> · {{ crossText(r) }}</template>
               </span>
             </button>
           </div>
+          <p v-for="w in arrWarnings" :key="w" class="tail-warning">
+            <Icon name="exclamationTriangle" class="mt-0.5 size-4 shrink-0" />
+            <span>{{ w }}</span>
+          </p>
 
           <label class="flex flex-col gap-1">
             <span class="text-xs text-muted"
@@ -810,17 +909,33 @@ function crossText(row: RunwayRow): string {
         v-if="sidJoin === false && sid"
         class="card border-danger p-3 text-sm text-ink"
       >
-        {{ t("route.procedures.sidGap") }}
-        <span class="font-mono">{{ joinIdent(sid) }}</span> ·
-        <span class="font-mono">{{ firstEnroute }}</span>
+        <template
+          v-for="(part, i) in sentence('route.procedures.sidGap', {
+            end: joinIdent(sid) ?? '',
+            start: firstEnroute,
+          })"
+          :key="i"
+          ><span v-if="part.code" class="font-mono font-semibold">{{
+            part.text
+          }}</span
+          ><template v-else>{{ part.text }}</template></template
+        >
       </p>
       <p
         v-if="starJoin === false && star"
         class="card border-danger p-3 text-sm text-ink"
       >
-        {{ t("route.procedures.starGap") }}
-        <span class="font-mono">{{ joinIdent(star) }}</span> ·
-        <span class="font-mono">{{ lastEnroute }}</span>
+        <template
+          v-for="(part, i) in sentence('route.procedures.starGap', {
+            end: lastEnroute,
+            start: joinIdent(star) ?? '',
+          })"
+          :key="i"
+          ><span v-if="part.code" class="font-mono font-semibold">{{
+            part.text
+          }}</span
+          ><template v-else>{{ part.text }}</template></template
+        >
       </p>
 
       <!-- 腿表。约束**原文**，见组件顶上第 3 条。 -->
@@ -871,41 +986,100 @@ function crossText(row: RunwayRow): string {
 </template>
 
 <style scoped>
-.runway-row {
+/* 一张紧凑的表：每条跑道一行，代号、尺寸与真方位、风。六到八条跑道一眼扫完。 */
+.runway-list {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-  width: 100%;
-  padding: 0.5rem 0.75rem;
+  flex-direction: column;
   border: 1px solid var(--border-subtle);
   border-radius: 0.5rem;
+  overflow: hidden;
+}
+.runway-row {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.625rem;
   text-align: left;
+  transition: background-color var(--duration-fast, 120ms) ease-out;
+}
+.runway-row + .runway-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.runway-row:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+.runway-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ring-brand);
 }
 .runway-row.is-selected {
-  border-color: var(--color-brand-deep);
+  background: color-mix(in srgb, var(--color-can) 12%, transparent);
   box-shadow: inset 0 0 0 1px var(--color-brand-deep);
+}
+.runway-row.is-selected:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring-brand);
 }
 .runway-row:disabled {
   opacity: 0.6;
 }
-.runway-meta {
-  font-size: 0.75rem;
-  color: var(--color-muted);
+.runway-id {
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--color-ink);
 }
-.wind-chip {
-  margin-left: auto;
-  padding: 0.125rem 0.5rem;
-  border-radius: 0.375rem;
+.runway-meta {
+  overflow: hidden;
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.wind-chip.is-head {
-  background: var(--color-success-bg);
-  color: var(--color-success-fg);
+.runway-wind {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.wind-chip,
+.into-wind {
+  padding: 0.0625rem 0.375rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 顶风、静风不着色：着色留给需要注意的那几种。 */
+.wind-chip.is-head,
+.wind-chip.is-calm {
+  color: var(--color-muted);
+}
+.wind-chip.is-lightTail {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-fg);
 }
 .wind-chip.is-tail {
   background: var(--color-danger-bg);
   color: var(--color-danger-fg);
+  font-weight: 600;
+}
+.into-wind {
+  background: var(--color-success-bg);
+  color: var(--color-success-fg);
+  font-weight: 600;
+}
+.tail-warning {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--color-danger-bg);
+  color: var(--color-danger-fg);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
 }
 </style>

@@ -116,6 +116,51 @@ describe("主题切换覆盖每一个属性", () => {
     const bg = (t: Theme) => layer("ocean", t).paint?.["background-color"];
     expect(bg("dark")).not.toBe(bg("light"));
   });
+
+  /**
+   * `applyStyle` 只设列出来的属性：关掉专注时少列一个，那个属性就留在压淡的值上，
+   * 航路网一直是灰的，而开关显示关着。
+   */
+  test("专注航路只改值，不改图层和属性名", () => {
+    const names = (routeFocus: boolean) =>
+      themedProperties("light", [ON], [], { routeFocus }).map(
+        (p) => `${p.layer}.${p.kind}.${p.name}`,
+      );
+    expect(names(true)).toEqual(names(false));
+  });
+
+  test.each(["light", "dark"] as const)(
+    "%s 专注航路时过 MapLibre 校验",
+    (theme) => {
+      expect(
+        validateStyleMin(
+          buildStyle(theme, [ON, OFF], [], { routeFocus: true }),
+        ).map((e) => e.message),
+      ).toEqual([]);
+    },
+  );
+
+  test("专注航路时只放计划上的航路代号牌，航路点名不放", () => {
+    const focused = (
+      buildStyle("light", [ON], [], { routeFocus: true }) as unknown as {
+        layers: ChartLayer[];
+      }
+    ).layers;
+    const visible = (id: string, properties: Record<string, unknown>) => {
+      const l = focused.find((x) => x.id === id)!;
+      return featureFilter(l.filter as never, id).filter(
+        { zoom: 8 } as never,
+        { type: 2, properties } as never,
+      );
+    };
+    const seg = (leg: string) => ({ level: "high", part: "line", leg });
+    expect(visible("airway-labels", seg(ON))).toBe(true);
+    expect(visible("airway-labels", seg(OFF))).toBe(false);
+    expect(
+      visible("waypoint-labels", { level: "high", navaid: "", key: "CCCCC" }),
+    ).toBe(false);
+    expect(shows("airway-labels", 8, seg(OFF), 2)).toBe(true);
+  });
 });
 
 describe("图片", () => {
@@ -414,10 +459,11 @@ describe("按缩放挑要素", () => {
     expect(shows("waypoint-symbols", 8, fix("AAAAA"))).toBe(true);
   });
 
-  test("禁区、限制区、危险区 z5 起画，CTR 不受限", () => {
+  test("禁区、限制区、危险区 z5 起画边线，斜线 z7 起；CTR 不受限", () => {
     for (const cls of ["prohibited", "restricted"]) {
-      expect(shows("airspace-hatch", 4, { cls })).toBe(false);
-      expect(shows("airspace-hatch", 5, { cls })).toBe(true);
+      expect(shows("airspace-hatch", 6, { cls })).toBe(false);
+      expect(shows("airspace-hatch", ZOOM.specialUseHatch, { cls })).toBe(true);
+      expect(shows("airspace-line", 4, { cls })).toBe(false);
       expect(shows("airspace-line", 5, { cls })).toBe(true);
     }
     expect(shows("airspace-line-danger", 4, { cls: "danger" })).toBe(false);

@@ -9,6 +9,7 @@
  */
 import { CHART_CATEGORIES, type ChartEntry } from "@/lib/charts";
 import type { ProcedureSelection } from "@/lib/procedureSelection";
+import type { Procedure, ProcedureKind } from "@/lib/procedures";
 
 export type PinRole = "departure" | "arrival" | "alternate";
 
@@ -20,6 +21,8 @@ export interface PlanAirport {
 export interface PinPlan {
   departure: string;
   arrival: string;
+  /** 填报的航路串，大写、单空格。首尾可能是程序名，见 `routeProcedures`。 */
+  route: string;
   airports: PlanAirport[];
 }
 
@@ -30,7 +33,12 @@ function code(value: unknown): string {
 /** 飞行计划 → 三个机场。没有起飞或落地就是没有计划；备降没填就没有那一组。 */
 export function readPlan(
   data:
-    | { departure?: unknown; arrival?: unknown; alternate?: unknown }
+    | {
+        departure?: unknown;
+        arrival?: unknown;
+        alternate?: unknown;
+        route?: unknown;
+      }
     | null
     | undefined,
 ): PinPlan | null {
@@ -43,7 +51,77 @@ export function readPlan(
     { role: "arrival", icao: arrival },
   ];
   if (alternate) airports.push({ role: "alternate", icao: alternate });
-  return { departure, arrival, airports };
+  const route = code(data?.route).split(/\s+/).filter(Boolean).join(" ");
+  return { departure, arrival, route, airports };
+}
+
+/** 一个机场某一类程序的全部名字（不带变体，航路串里只写名字）。 */
+export function procedureNames(
+  procedures: readonly Pick<Procedure, "kind" | "name">[],
+  kind: ProcedureKind,
+): Set<string> {
+  return new Set(
+    procedures
+      .filter((p) => p.kind === kind)
+      .map((p) => p.name.trim().toUpperCase()),
+  );
+}
+
+export const NO_ROUTE_PROCEDURES: RouteProcedures = Object.freeze({
+  sid: "",
+  star: "",
+}) as RouteProcedures;
+
+/** 航路串首尾写着的程序名。空串是没有。 */
+export interface RouteProcedures {
+  sid: string;
+  star: string;
+}
+
+/**
+ * 航路串首尾那两个记号是不是程序：**只认这个机场真有的名字**（`sidNames` 是起飞机场
+ * 的 SID，`starNames` 是落地机场的 STAR，来自 can-db 的程序）。不看记号长得像不像
+ * 程序 —— `BOTP2G` 和 `BOTPO` 在字符层面分不开（AGENTS.md〈改写航路串时不猜〉）。
+ * 名单还没取到时传 null，那一头就是没有。
+ */
+export function routeProcedures(
+  route: string,
+  sidNames: ReadonlySet<string> | null,
+  starNames: ReadonlySet<string> | null,
+): RouteProcedures {
+  const tokens = code(route).split(/\s+/).filter(Boolean);
+  const first = tokens[0] ?? "";
+  const last = tokens[tokens.length - 1] ?? "";
+  return {
+    sid: first && sidNames?.has(first) ? first : "",
+    star: last && starNames?.has(last) ? last : "",
+  };
+}
+
+/**
+ * 自动钉住用的选择：程序选择器里明确选了的那一项照旧，没选的那一项用航路串里写着的。
+ * 跑道照选择（没选就只按程序名对航图）。转换不碰：航图只按程序认。
+ */
+export function withRouteProcedures(
+  selection: ProcedureSelection,
+  route: RouteProcedures,
+): ProcedureSelection {
+  if ((selection.sid || !route.sid) && (selection.star || !route.star)) {
+    return selection;
+  }
+  return {
+    ...selection,
+    sid: selection.sid || route.sid,
+    star: selection.star || route.star,
+  };
+}
+
+/** 还要不要为航路串取程序名单：有计划航路，且选择器里 SID 或 STAR 有一头没选。 */
+export function needsRouteProcedures(
+  route: string,
+  selection: ProcedureSelection,
+): boolean {
+  return route.trim() !== "" && (!selection.sid || !selection.star);
 }
 
 /** 这个机场在计划里是哪一个。起降是同一个机场时算起飞。 */

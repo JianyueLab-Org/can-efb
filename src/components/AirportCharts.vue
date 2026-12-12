@@ -14,6 +14,7 @@ import {
   nextTick,
   onBeforeUnmount,
   onMounted,
+  provide,
   ref,
   watch,
 } from "vue";
@@ -22,6 +23,10 @@ import StateCard from "@/components/ui/StateCard.vue";
 import ChartViewer from "./ChartViewer.vue";
 import ChartPinButton from "./ChartPinButton.vue";
 import { CHART_TAG_CLASS } from "./chartTags";
+import {
+  CHART_VIEWER_NAV,
+  fetchRouteProcedures,
+} from "@/components/map/useChartPins";
 import { PLAN_CHANGED_EVENT } from "@/lib/mapBus";
 import { loadFlightPlan } from "@/lib/planStore";
 import {
@@ -35,27 +40,33 @@ import {
   CHART_PINS_CHANGED_EVENT,
   EMPTY_PINS,
   isPinned,
+  NO_ROUTE_PROCEDURES,
+  pinnedCharts,
   readPins,
   readPlan,
   roleOf,
   togglePin,
+  withRouteProcedures,
   writePins,
   type PinPlan,
+  type PinRole,
+  type RouteProcedures,
   type StoredPins,
 } from "@/lib/chartPins";
 import { createTranslator } from "@/lib/i18n";
 import { dbFetch, hideNaip } from "@/lib/naip";
 import { LOADING } from "@/lib/requestState";
 import {
+  chartCategoryKey,
   chartChips,
   chartIndexPath,
   chartsEmptyBody,
   chartsEmptyReason,
   chartsState,
-  defaultChip,
   errorCodeOf,
   filterCharts,
   parseChartIndex,
+  rememberedChip,
   type ChartCategory,
   type ChartEntry,
   type ChartsState,
@@ -130,8 +141,29 @@ async function load() {
   );
   category.value =
     state.value.kind === "data"
-      ? defaultChip(chartChips(state.value.data.charts))
+      ? rememberedChip(
+          chartChips(state.value.data.charts),
+          storedCategory(props.icao),
+        )
       : null;
+}
+
+/** 上次在这个机场看的类别（Navigraph 式：筛选留着）。读不出来当没有。 */
+function storedCategory(icao: string): string | null {
+  try {
+    return localStorage.getItem(chartCategoryKey(icao));
+  } catch {
+    return null;
+  }
+}
+
+function chooseCategory(next: ChartCategory) {
+  category.value = next;
+  try {
+    localStorage.setItem(chartCategoryKey(props.icao), next);
+  } catch {
+    // 存不下也不中断，这一次照样换。
+  }
 }
 
 onMounted(load);
@@ -161,24 +193,42 @@ const emptyBody = computed(() => chartsEmptyBody(props.aipAccess));
 
 const pinPlan = ref<PinPlan | null>(null);
 const selection = ref<ProcedureSelection>({ ...EMPTY_SELECTION });
+const routeSel = ref<RouteProcedures>(NO_ROUTE_PROCEDURES);
 const stored = ref<StoredPins>(EMPTY_PINS);
 let planSeq = 0;
+let routeSeq = 0;
 
 /** 这个机场在计划里是哪一个。不在计划里就没有钉住按钮。 */
 const role = computed(() =>
   pinPlan.value ? roleOf(pinPlan.value, props.icao) : null,
 );
+/** 和地图上的钉板同一条：选择器里没选的那头，用航路串里写着的程序。 */
 const auto = computed(() =>
   role.value && index.value
-    ? autoPins(index.value.charts, role.value, selection.value)
+    ? autoPins(
+        index.value.charts,
+        role.value,
+        withRouteProcedures(selection.value, routeSel.value),
+      )
     : new Set<number>(),
 );
+
+async function refreshRoute() {
+  const p = pinPlan.value;
+  const mine = ++routeSeq;
+  const next =
+    p && (role.value === "departure" || role.value === "arrival")
+      ? await fetchRouteProcedures(p, selection.value)
+      : NO_ROUTE_PROCEDURES;
+  if (mine === routeSeq) routeSel.value = next;
+}
 
 function rereadPins() {
   const p = pinPlan.value;
   if (!p) return;
   selection.value = readSelection(p.departure, p.arrival);
   stored.value = readPins(p.departure, p.arrival);
+  void refreshRoute();
 }
 
 /** 读不到计划就当没有：钉住按钮不出现，航图照常能看。 */
@@ -188,9 +238,11 @@ async function loadPinPlan() {
     departure?: string;
     arrival?: string;
     alternate?: string;
+    route?: string;
   }>().catch(() => null);
   if (mine !== planSeq) return;
   pinPlan.value = result?.ok ? readPlan(result.data) : null;
+  routeSel.value = NO_ROUTE_PROCEDURES;
   rereadPins();
 }
 
@@ -204,9 +256,40 @@ function togglePinned(chart: ChartEntry) {
   );
 }
 
-function pinLabel(chart: ChartEntry): string {
-  return `${t("airports.charts.pins.pin")} ${chart.name}`;
+const ROLE_LABEL: Record<PinRole, string> = {
+  departure: t("airports.charts.pins.departure"),
+  arrival: t("airports.charts.pins.arrival"),
+  alternate: t("airports.charts.pins.alternate"),
+};
+
+/** 「钉住 ZSPD 机场图（落地）」。 */
+function pinLabel(chart: ChartEntry, pinRole: PinRole): string {
+  return t("airports.charts.pins.pinLabel", {
+    icao: props.icao.trim().toUpperCase(),
+    chart: chart.name,
+    role: ROLE_LABEL[pinRole],
+  });
 }
+
+/** 查看器：标题写这个机场；这个机场钉住的几张之间可以换（按类别排，同钉板）。 */
+provide(CHART_VIEWER_NAV, {
+  airportOf: () => props.icao.trim().toUpperCase(),
+  pinned: computed(() =>
+    role.value && index.value
+      ? pinnedCharts(index.value.charts, auto.value, stored.value).map(
+          (chart) => ({
+            chart,
+            icao: props.icao.trim().toUpperCase(),
+            role: role.value!,
+          }),
+        )
+      : [],
+  ),
+  open: (chart) => {
+    selected.value = chart;
+  },
+});
+watch(role, () => void refreshRoute());
 
 onMounted(() => {
   void loadPinPlan();
@@ -312,7 +395,7 @@ function closeViewer() {
         "
         :disabled="chip.disabled"
         :aria-pressed="category === chip.category && !searching"
-        @click="category = chip.category"
+        @click="chooseCategory(chip.category)"
       >
         {{ chip.category }}
       </button>
@@ -365,7 +448,12 @@ function closeViewer() {
               <span v-if="c.isSup" class="badge badge-warning">
                 {{ t("airports.charts.sup") }}
               </span>
-              <span v-if="auto.has(c.id)" class="badge">
+              <span
+                v-if="auto.has(c.id)"
+                class="badge"
+                :title="t('airports.charts.pins.autoHint')"
+              >
+                <span class="map-pin-auto-dot" aria-hidden="true" />
                 {{ t("airports.charts.pins.auto") }}
               </span>
             </span>
@@ -376,7 +464,7 @@ function closeViewer() {
           v-if="role"
           class="card"
           :pinned="isPinned(c.id, auto, stored)"
-          :label="pinLabel(c)"
+          :label="pinLabel(c, role)"
           @toggle="togglePinned(c)"
         />
       </li>

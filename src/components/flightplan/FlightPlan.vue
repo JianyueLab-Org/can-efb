@@ -28,6 +28,7 @@
  */
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   reactive,
@@ -46,6 +47,8 @@ import { takeDraft } from "@/lib/planDraft";
 import {
   blankPlan,
   fillPlan,
+  planDiff,
+  replacesFiled,
   type Plan,
   type StoredPlan,
 } from "@/lib/flightPlan";
@@ -56,6 +59,7 @@ import { Icon } from "@jianyuelab-org/can-ui";
 import PanelSection from "@/components/ui/PanelSection.vue";
 import SimbriefImport from "./SimbriefImport.vue";
 import PlanStatusBar from "./PlanStatusBar.vue";
+import PlanDraftDiff from "./PlanDraftDiff.vue";
 import PlanForm from "./PlanForm.vue";
 import ProcedurePicker from "@/components/ProcedurePicker.vue";
 import { applySelection } from "@/lib/planProcedures";
@@ -108,6 +112,10 @@ const notice = ref<{ kind: "ok" | "error" | "locked"; text: string } | null>(
 const lockedBy = ref<string | null>(null);
 /** SimBrief 导入进行中（SimbriefImport 的 `busy`）。途中表单锁着，见那边的注释。 */
 const importing = ref(false);
+
+/** 422 之后焦点去哪：第一个标红的格子（PlanForm），没有就是横幅。 */
+const planForm = ref<InstanceType<typeof PlanForm> | null>(null);
+const noticeEl = ref<HTMLElement | null>(null);
 
 const disabled = computed(
   () =>
@@ -235,6 +243,8 @@ async function file() {
   saving.value = false;
 
   if (result.ok) {
+    // 先换成刚交上去的这份：回读之前横幅和按钮就不再拿旧计划来比。
+    if (result.data) stored.value = result.data;
     notice.value = { kind: "ok", text: t("flightplan.notice.filed") };
     announcePlanChanged();
     returnMapToPlan();
@@ -246,6 +256,12 @@ async function file() {
   if (result.status === 422 && result.fields) {
     fieldErrors.value = result.fields;
     notice.value = { kind: "error", text: t("flightplan.notice.invalid") };
+    // 人在面板底部的提交按钮上，摘要在顶上：焦点留在被锁过的按钮上会掉到 <body>。
+    // 等 fieldset 解锁、错误渲染出来，再把焦点放到第一个标红的格子；一格都对不上
+    // （can-api 报了表单没有的字段）就放到摘要上。
+    await nextTick();
+    if (disposed.value) return;
+    if (!planForm.value?.focusFirstInvalid()) noticeEl.value?.focus();
     return;
   }
   if (result.error === "tracked") {
@@ -292,6 +308,23 @@ async function remove() {
   returnMapToPlan();
 }
 
+/**
+ * 表单和已提交的那份哪几格不同。没读到计划时不比：那时不知道网上挂着什么，「不同」
+ * 「相同」都说不出口（表单本来也锁着）。
+ */
+const draftChanges = computed(() =>
+  stored.value && !loadFailed.value ? planDiff(stored.value, form) : [],
+);
+
+/** 放弃草稿：表单回到已提交的那份，地图也回到它。是 SimBrief 导入的撤销。 */
+function discardDraft() {
+  if (!stored.value) return;
+  fillPlan(form, stored.value);
+  fieldErrors.value = {};
+  notice.value = { kind: "ok", text: t("flightplan.notice.discarded") };
+  returnMapToPlan();
+}
+
 function onImported(plan: Plan) {
   fillPlan(form, plan);
   fieldErrors.value = {};
@@ -309,14 +342,20 @@ function onImportBusy(busy: boolean) {
   if (busy) notice.value = null;
 }
 
-const submitLabel = computed(() =>
-  saving.value
-    ? t("flightplan.actions.filing")
-    : // 没读到时说「更新」而不是「提交」：不替他假设没有计划。按钮此时本来也锁着。
-      stored.value || loadFailed.value
-      ? t("flightplan.actions.refile")
-      : t("flightplan.actions.file"),
-);
+/**
+ * 换了呼号或机场时按钮说「用 X 替换已提交的计划」：交上去的是另一班，不是改一改。
+ * 仍然一下就交，不再弹确认 —— 上面那条差异就是确认。呼号空着时照旧，反正 422。
+ */
+const submitLabel = computed(() => {
+  if (saving.value) return t("flightplan.actions.filing");
+  const callsign = form.callsign.trim().toUpperCase();
+  if (callsign && replacesFiled(draftChanges.value))
+    return t("flightplan.actions.replace", { callsign });
+  // 没读到时说「更新」而不是「提交」：不替他假设没有计划。按钮此时本来也锁着。
+  return stored.value || loadFailed.value
+    ? t("flightplan.actions.refile")
+    : t("flightplan.actions.file");
+});
 
 /* ---- 航路预览 ---- */
 
@@ -369,9 +408,12 @@ async function runPreview() {
   const selection = readSelection(departure, arrival);
   const key = `${baseKey}|${JSON.stringify(selection)}`;
   if (key === previewedKey) return;
-  // 刚打开页面、框里就是已提交的那份：地图本来就画着它（挂载时发过 showPlanOnMap），
-  // 不必再问一遍。选择变了地图自己会重画。
-  if (previewedKey === null && baseKey === storedKey()) return;
+  // 框里就是已提交的那份：交还给地图自己画的计划，不再标「预览草稿」。刚打开页面时
+  // 地图本来就画着它（挂载时发过 showPlanOnMap），不必再问一遍。选择变了地图自己会重画。
+  if (baseKey === storedKey()) {
+    if (previewedKey !== null) returnMapToPlan();
+    return;
+  }
 
   const signal = previewRequest.next();
   const state = await resolveRoute(departure, arrival, route, signal);
@@ -388,10 +430,17 @@ async function runPreview() {
   if (state.kind === "data") {
     publishToMap({
       points,
-      label: t("flightplan.preview.label", {
-        from: departure.trim().toUpperCase(),
-        to: arrival.trim().toUpperCase(),
-      }),
+      // 有已提交的计划时，走到这里的就是一份和它不同的草稿（相同的在上面交还了）：
+      // 地图角上要说清楚图上这条还没交上去。
+      label: t(
+        stored.value
+          ? "flightplan.preview.draftLabel"
+          : "flightplan.preview.label",
+        {
+          from: departure.trim().toUpperCase(),
+          to: arrival.trim().toUpperCase(),
+        },
+      ),
     });
   } else {
     // 画不出来就一条都不画：留着上一条，图上那条就不是框里这条了。
@@ -449,6 +498,7 @@ onBeforeUnmount(() => {
     <!-- 横幅 -->
     <div
       v-if="notice"
+      ref="noticeEl"
       :class="[
         'flex items-start gap-2.5 rounded-card border px-4 py-3 text-sm',
         notice.kind === 'ok'
@@ -457,7 +507,8 @@ onBeforeUnmount(() => {
             ? 'border-subtle bg-warning-bg text-warning-fg'
             : 'border-subtle bg-danger-bg text-danger-fg',
       ]"
-      role="status"
+      :role="notice.kind === 'ok' ? 'status' : 'alert'"
+      tabindex="-1"
     >
       <Icon
         :name="
@@ -492,7 +543,7 @@ onBeforeUnmount(() => {
       @delete="remove"
     />
 
-    <PanelSection :title="t('flightplan.actions.import')" :level="3">
+    <PanelSection :title="t('flightplan.sections.simbrief')">
       <SimbriefImport
         :messages="messages"
         :disabled="disabled"
@@ -502,7 +553,17 @@ onBeforeUnmount(() => {
       />
     </PanelSection>
 
+    <!-- 草稿和已提交的不同：提交之前最后一眼。在表单顶上，导入完就看得到。 -->
+    <PlanDraftDiff
+      v-if="draftChanges.length"
+      :messages="messages"
+      :changes="draftChanges"
+      :disabled="disabled"
+      @discard="discardDraft"
+    />
+
     <PlanForm
+      ref="planForm"
       v-model:form="form"
       :messages="messages"
       :errors="fieldErrors"

@@ -7,8 +7,10 @@
  * 2. **SimBrief 绑定** —— 真的写 can-api（`/api/v1/pilot/simbrief`）。绑的时候
  *    那边会先向 SimBrief 验证再存，而且**存的是数字 ID 而不是你输入的别名**，
  *    所以绑定成功后回显的值可能和输入的不一样，这是对的。
- * 3. **本机偏好** —— 主题、语言、「不使用受限汇编」，全部只存在这台设备上。它们不值得占用
+ * 3. **本机偏好** —— 主题、语言、「显示受限汇编」，全部只存在这台设备上。它们不值得占用
  *    can-api 的一张表，而且换一台设备本来就该重新选。
+ * 4. **键盘快捷键** —— 只是一张说明，按键由各自的组件实现（命令面板在 can-ui，钉板在
+ *    `MapPinboard`，查看器在 `ChartViewer`）。改了那边的按键，这张表跟着改。
  *
  * 跨站链接和退出登录在外壳里（can-ui 的 CanFrame）的顶栏上。这一页不重复。
  */
@@ -17,7 +19,12 @@ import { api, describeFailure } from "@/lib/canApi";
 import { AIP_RESTRICTED_CALL } from "@/lib/charts";
 import { createTranslator } from "@/lib/i18n";
 import { hideNaip, setHideNaip } from "@/lib/naip";
-import { Icon, ThemeLangControls } from "@jianyuelab-org/can-ui";
+import {
+  Icon,
+  LANGUAGES,
+  ThemeLangControls,
+  useThemeMode,
+} from "@jianyuelab-org/can-ui";
 import PanelSection from "@/components/ui/PanelSection.vue";
 import StateCard from "@/components/ui/StateCard.vue";
 
@@ -29,7 +36,7 @@ const props = defineProps<{
   userId: string;
   email: string;
   rating: number;
-  /** 只决定「不使用受限汇编」那一行出不出，不是权限判断（can-db 那边是 cap）。 */
+  /** 只决定「显示受限汇编」那一行出不出，不是权限判断（can-db 那边是 cap）。 */
   aipAccess: number;
   locale: string;
 }>();
@@ -104,22 +111,76 @@ async function unlink() {
 
 /* ------------------------------------------------------------ 本机偏好 */
 /*
- * 「不使用受限汇编」。3 级（受限可调用）以下不显示：对他们 can-db 那边恒为空转，摆
- * 出来只会让人以为自己错过了什么。
+ * 「显示受限汇编（NAIP）」。3 级（受限可调用）以下不显示：对他们 can-db 那边恒为空
+ * 转，摆出来只会让人以为自己错过了什么。
+ *
+ * 开关说的是正面那件事（打开 = 显示），存的仍是 `lib/naip.ts` 的「隐藏」：
+ * `efb.hideNaip`，没存过或不是 "0" 就隐藏，默认仍是隐藏。所以开关的状态是它的反面。
+ * 以前标签写「不使用受限汇编」，打开是不用、关掉是用 —— 一个双重否定。
  *
  * 本地镜像一份、挂载后才读：服务端不知道 localStorage，直接绑 `hideNaip` 会让水合
- * 前后对不上。初值取默认（开），和服务端渲染的一致。之后跟着它走，别的标签页改了这
+ * 前后对不上。初值取默认（隐藏），和服务端渲染的一致。之后跟着它走，别的标签页改了这
  * 里也变。
  */
 const canHideNaip = props.aipAccess >= AIP_RESTRICTED_CALL;
-const naipHidden = ref(true);
+const naipShown = ref(false);
 const naipLabelId = useId();
-watch(hideNaip, (on) => {
-  naipHidden.value = on;
+watch(hideNaip, (hidden) => {
+  naipShown.value = !hidden;
 });
 
+/* ---------------------------------------------------------- 主题与语言的字 */
+/*
+ * can-ui 的 ThemeLangControls 只有图标（顶栏上省地方）。设置页里把当前选的写出来，
+ * 人才知道那两个按钮是什么、现在是什么。
+ */
+const themeMode = useThemeMode();
+const themeMounted = ref(false);
+const chromeT = createTranslator(props.chrome);
+const languageName =
+  LANGUAGES.find((l) => l.code === props.locale)?.name ?? props.locale;
+
+/* ------------------------------------------------------------- 键盘快捷键 */
+/** `keys` 是几种同义的按法，每种是一串一起按的键帽。 */
+const shortcutGroups: {
+  title: string;
+  rows: { keys: string[][]; label: string }[];
+}[] = [
+  {
+    title: t("settings.shortcuts.global"),
+    rows: [
+      {
+        keys: [
+          ["⌘", "K"],
+          ["Ctrl", "K"],
+        ],
+        label: t("settings.shortcuts.palette"),
+      },
+    ],
+  },
+  {
+    title: t("settings.shortcuts.pinboard"),
+    rows: [
+      { keys: [["←"], ["→"]], label: t("settings.shortcuts.pinMove") },
+      { keys: [["Home"], ["End"]], label: t("settings.shortcuts.pinEnds") },
+      { keys: [["Enter"]], label: t("settings.shortcuts.pinOpen") },
+    ],
+  },
+  {
+    title: t("settings.shortcuts.viewer"),
+    rows: [
+      { keys: [["+"], ["-"]], label: t("settings.shortcuts.zoom") },
+      { keys: [["0"]], label: t("settings.shortcuts.fit") },
+      { keys: [["["], ["]"]], label: t("settings.shortcuts.prevNext") },
+      { keys: [["N"]], label: t("settings.shortcuts.night") },
+      { keys: [["Esc"]], label: t("settings.shortcuts.close") },
+    ],
+  },
+];
+
 onMounted(() => {
-  naipHidden.value = hideNaip.value;
+  naipShown.value = !hideNaip.value;
+  themeMounted.value = true;
   void loadSimbrief();
 });
 </script>
@@ -168,27 +229,28 @@ onMounted(() => {
         <div v-if="canHideNaip" class="flex items-center justify-between gap-4">
           <div class="min-w-0">
             <p :id="naipLabelId" class="text-sm font-medium text-ink">
-              {{ t("settings.local.hideNaip") }}
+              {{ t("settings.local.showNaip") }}
             </p>
             <p class="text-xs text-muted">
-              {{ t("settings.local.hideNaipHint") }}
+              {{ t("settings.local.showNaipHint") }}
             </p>
           </div>
+          <!-- 打开 = 显示 NAIP；存的是「隐藏」，所以写进去的是反面。见 naipShown 上面。 -->
           <button
             type="button"
             role="switch"
-            :aria-checked="naipHidden"
+            :aria-checked="naipShown"
             :aria-labelledby="naipLabelId"
             :class="[
               'relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors',
-              naipHidden ? 'bg-can' : 'bg-surface-sunken',
+              naipShown ? 'bg-can' : 'bg-[var(--color-faint)]',
             ]"
-            @click="setHideNaip(!naipHidden)"
+            @click="setHideNaip(naipShown)"
           >
             <span
               :class="[
                 'my-0.5 size-5 rounded-full bg-white shadow-card transition-transform',
-                naipHidden ? 'translate-x-5' : 'translate-x-0.5',
+                naipShown ? 'translate-x-5' : 'translate-x-0.5',
               ]"
             ></span>
           </button>
@@ -203,7 +265,19 @@ onMounted(() => {
               {{ t("settings.local.themeHint") }}
             </p>
           </div>
-          <ThemeLangControls :locale="locale" :messages="chrome" />
+          <div class="flex shrink-0 items-center gap-3">
+            <p class="text-right text-xs leading-5 text-muted">
+              <span class="block">{{
+                t("settings.local.themeCurrent", {
+                  mode: themeMounted ? chromeT(`theme.${themeMode}`) : "…",
+                })
+              }}</span>
+              <span class="block">{{
+                t("settings.local.languageCurrent", { language: languageName })
+              }}</span>
+            </p>
+            <ThemeLangControls :locale="locale" :messages="chrome" />
+          </div>
         </div>
       </div>
     </PanelSection>
@@ -289,5 +363,57 @@ onMounted(() => {
         </button>
       </form>
     </PanelSection>
+
+    <PanelSection
+      :title="t('settings.shortcuts.title')"
+      :description="t('settings.shortcuts.hint')"
+    >
+      <div class="grid gap-6 @2xl:grid-cols-3">
+        <section v-for="group in shortcutGroups" :key="group.title">
+          <h3 class="mb-2 text-xs font-medium text-muted">
+            {{ group.title }}
+          </h3>
+          <dl class="divide-y divide-subtle">
+            <div
+              v-for="row in group.rows"
+              :key="row.label"
+              class="flex items-center justify-between gap-4 py-1.5"
+            >
+              <dt class="text-sm text-ink">{{ row.label }}</dt>
+              <dd class="flex shrink-0 items-center gap-1.5">
+                <template v-for="(combo, i) in row.keys" :key="i">
+                  <span v-if="i > 0" class="text-xs text-faint">/</span>
+                  <span class="flex items-center gap-0.5">
+                    <kbd v-for="key in combo" :key="key" class="keycap">{{
+                      key
+                    }}</kbd>
+                  </span>
+                </template>
+              </dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+    </PanelSection>
   </div>
 </template>
+
+<style scoped>
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--border-subtle);
+  border-bottom-width: 2px;
+  border-radius: 0.375rem;
+  background: var(--surface-sunken);
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+}
+</style>

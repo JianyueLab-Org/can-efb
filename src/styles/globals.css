@@ -88,22 +88,29 @@
 /* 角落坐标标注。
 
    等宽字体不是装饰：这两个数是拿来读的，比例字体下小数点不对齐。`pointer-events:
-   none` 同样是必须的 —— 它压在地图上，能挡住拖动就成了一个看不出原因的死角。 */
+   none` 同样是必须的 —— 它压在地图上，能挡住拖动就成了一个看不出原因的死角。
+
+   底是九成不透明的页面底色、字是正文色：底下是什么航路和空域都读得出（两套主题
+   都在 10:1 以上）。以前是灰字配七成透明的底，压在线上不到 3:1。 */
 .map-corner {
   position: absolute;
   z-index: 2;
   pointer-events: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.6875rem;
-  color: var(--color-muted);
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
-  padding: 0.0625rem 0.25rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+  padding: 0.0625rem 0.3125rem;
   border-radius: 0.25rem;
 }
-.map-corner-nw {
-  /* 左上角让给模式条和工具栏：放在模式条下面、工具栏右边。 */
-  top: calc(var(--map-pad-top, 0px) + 3.25rem);
-  left: calc(var(--map-pad-left, 0px) + 4rem);
+/* 西北角的读数在左上那一列的末尾（MapStage），跟着模式条和工具栏的高度走。 */
+.map-chrome > .map-corner-nw {
+  position: static;
+  /* 弹性项目的 z-index 照样生效：留着 2 就压在图层菜单上面。 */
+  z-index: auto;
+  pointer-events: none;
 }
 .map-corner-se {
   right: calc(var(--map-pad-right, 0px) + 0.5rem);
@@ -197,6 +204,23 @@
 .panel-bar {
   display: none;
 }
+/* 收起时那一条上写的一行（概览：呼号和起降，`setPanelSummary`）。只在收起时露出来，
+   点它就展开。手机上它顶替标题占着露出来的那一截，桌面和平板上竖排在折叠按钮下面。 */
+.panel-summary {
+  display: none;
+  flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0.375rem 1rem 0;
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  color: var(--color-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
 .panel-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -220,6 +244,15 @@
      手势、发 pointercancel，抽屉拖不动。拉满之后正文要滚，只有把手是 none。 */
   .floating-panel:not([data-sheet="full"]) {
     touch-action: none;
+  }
+  .floating-panel[data-sheet="collapsed"] .panel-summary:not([hidden]) {
+    display: block;
+  }
+  /* 有那一行时它顶替标题：正文藏起来，否则标题从它下面露出半截。 */
+  .floating-panel[data-sheet="collapsed"]
+    .panel-summary:not([hidden])
+    ~ .panel-body {
+    visibility: hidden;
   }
 }
 
@@ -276,6 +309,19 @@
   }
   .floating-panel[data-collapsed="true"] .panel-toggle-icon {
     rotate: 180deg;
+  }
+  .floating-panel[data-collapsed="true"] .panel-summary:not([hidden]) {
+    display: block;
+    align-self: center;
+    margin-top: 0.5rem;
+    padding: 0.625rem 0.375rem;
+    border-radius: var(--radius-control);
+    writing-mode: vertical-rl;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+  .floating-panel[data-collapsed="true"] .panel-summary:hover {
+    background: var(--surface-overlay);
   }
 }
 
@@ -359,7 +405,9 @@
    个看不出原因的死角 —— 里面的控件各自接。 */
 .map-overlay {
   position: absolute;
-  z-index: 2;
+  /* 3：压过 MapLibre 的控件角（2）。覆盖层在 DOM 里排在地图前面（Tab 顺序），叠放
+     不能再靠先后。地图起不来时那句（`.map-failure`，3）排在后面，仍在最上。 */
+  z-index: 3;
   top: var(--map-pad-top, 0px);
   right: var(--map-pad-right, 0px);
   bottom: var(--map-pad-bottom, 0px);
@@ -371,24 +419,44 @@
   /* 模式条按可见区宽度收成图标（见 `.map-mode-btn` 下面那条容器查询）。只是
      inline-size：不改它自己的尺寸，里面绝对定位的控件照旧。 */
   container: map-overlay / inline-size;
+  /* 地图控件共用的两种状态。悬停是一层中性的墨色；开着是实心的网络蓝配白字
+     （浅色 can-700，白字 9.3:1；夜间 can-500，白字 5:1、对深色玻璃 3.5:1，不刺眼）。
+     两者色相不同，开着的按钮悬停时深一档，仍是蓝的。 */
+  --map-hover: color-mix(in srgb, var(--color-ink) 9%, transparent);
+  --map-on: var(--color-can-700);
+  --map-on-hover: var(--color-can-800);
+}
+:root.dark .map-overlay {
+  --map-on: var(--color-can-500);
+  --map-on-hover: var(--color-can-600);
 }
 .map-overlay > * {
   pointer-events: auto;
 }
 
-/* 「这一层没有数据」/「没有航行资料库权限」。模式条下面，可见区居中。 */
-.map-notice {
+/* 「这一层没有数据」/「没有航行资料库权限」，一层一行，叠在一起。模式条下面，可见区
+   居中。 */
+.map-overlay > .map-notices {
   position: absolute;
   top: 3.25rem;
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  width: max-content;
   max-width: min(30rem, calc(100% - 8rem));
+  pointer-events: none;
+}
+.map-notice {
   padding: 0.375rem 0.75rem;
   border-radius: var(--radius-control);
   font-size: 0.75rem;
   line-height: 1.5;
   color: var(--color-ink);
   text-align: center;
+  pointer-events: auto;
 }
 
 /* 管制席位详情（`AtcDetails.vue`）。贴在可见区右上，让开右上角的署名和缩放那一列。 */
@@ -423,24 +491,70 @@
   color: var(--color-muted);
 }
 .map-layer-btn:hover:not(:disabled) {
-  background: var(--surface-overlay);
+  background: var(--map-hover);
 }
 .map-layer-btn.is-on {
-  background: var(--surface-overlay);
   color: var(--color-ink);
+  font-weight: 600;
 }
 .map-layer-btn:disabled {
   opacity: 0.5;
+}
+/* 图层菜单里每一行右边的开关。开着：网络蓝实心、白色圆点在右；关着：空心描边、
+   圆点在左。形状和位置都在变，不只靠颜色。 */
+.map-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1rem;
+  border-radius: 9999px;
+  border: 1.5px solid var(--color-muted);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+.map-switch::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.125rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: var(--color-muted);
+  transform: translateY(-50%);
+  transition:
+    transform 160ms ease,
+    background-color 160ms ease;
+}
+.map-layer-btn.is-on .map-switch {
+  background: var(--map-on);
+  border-color: var(--map-on);
+}
+.map-layer-btn.is-on .map-switch::after {
+  background: #ffffff;
+  transform: translate(0.75rem, -50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-switch,
+  .map-switch::after {
+    transition: none;
+  }
 }
 /* 在线管制席位数。「现在有没有人管」是开图第一眼要的答案之一。 */
 .map-layer-count {
   margin-left: 0.35rem;
   padding: 0 0.3rem;
   border-radius: 0.5rem;
-  background: var(--color-can, #4a7fa3);
+  background: var(--color-can-700);
   color: #fff;
-  font-size: 0.65rem;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
+}
+/* 按钮开着时底已经是蓝的，数字牌反过来：白底蓝字。 */
+.map-mode-btn.is-on .map-layer-count {
+  background: #ffffff;
+  color: var(--color-can-700);
 }
 /* 降水图例：小雨 → 大雨。颜色对着 can-api 重新着色后的瓦片。 */
 .map-weather-legend {
@@ -520,6 +634,19 @@
 .map-chart-pin-row:hover {
   background: var(--surface-overlay);
 }
+/* 全部航图列表顶上那一行：小点是什么。 */
+.map-chart-pins-legend {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--color-muted);
+}
+.map-chart-pins-legend .map-pin-auto-dot {
+  flex-shrink: 0;
+  transform: translateY(-0.1rem);
+}
 
 /* 地图左上：模式条在上，工具栏在下，一列。容器本身不接指针 —— 两者之间的空白
    挡住拖动就是一个看不出原因的死角。 */
@@ -569,18 +696,32 @@
   color: var(--color-muted);
 }
 .map-mode-btn:hover {
-  background: var(--surface-overlay);
-}
-.map-mode-btn.is-on {
-  background: var(--surface-overlay);
+  background: var(--map-hover);
   color: var(--color-ink);
 }
-.map-modebar > .map-layer-failure {
-  flex-basis: 100%;
+.map-mode-btn.is-on {
+  background: var(--map-on);
+  color: #ffffff;
 }
-/* 可见区窄（平板、wide 面板）时模式条只剩图标。带字那条最长约 23rem（英文，加管
-   制席位数），加上左边 0.5rem、右上角让出的 3rem，30rem 以下就会压到右上角。字只
-   是看不见，仍在无障碍树里当按钮的名字。 */
+.map-mode-btn.is-on:hover {
+  background: var(--map-on-hover);
+}
+/* 没取到的那几层：另起一行，一层一条往下叠，不挤在模式条旁边。 */
+.map-modebar > .map-modebar-failures {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  pointer-events: none;
+}
+.map-modebar-failures > * {
+  pointer-events: auto;
+}
+/* 可见区窄（平板、wide 面板）时模式条只剩图标，工具栏的短名字也收起。带字那条最
+   长约 23rem（英文，加管制席位数），加上左边 0.5rem、右上角让出的 3rem，30rem 以下
+   就会压到右上角。模式条的字只是看不见，仍在无障碍树里当按钮的名字；工具栏按钮的
+   名字本来就在 `aria-label` 上。 */
 @container map-overlay (max-width: 30rem) {
   .map-mode-btn > span:not(.map-layer-count) {
     position: absolute;
@@ -593,9 +734,16 @@
     white-space: nowrap;
     border: 0;
   }
+  .map-tool-label {
+    display: none;
+  }
+  .map-tool-btn {
+    width: 2.5rem;
+    min-height: 2.5rem;
+  }
 }
 
-/* 工具栏：一列方形图标按钮。 */
+/* 工具栏：一列按钮，图标下面一个短名字（可见区窄时只剩图标，见上面的容器查询）。 */
 .map-toolbar {
   display: flex;
   flex-direction: column;
@@ -612,37 +760,52 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 2.5rem;
-  min-height: 2.5rem;
+  gap: 0.125rem;
+  width: 3.5rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.125rem;
   border-radius: 0.25rem;
   color: var(--color-muted);
 }
 .map-tool-btn:hover {
-  background: var(--surface-overlay);
+  background: var(--map-hover);
   color: var(--color-ink);
 }
 .map-tool-btn.is-on {
-  background: var(--surface-overlay);
-  color: var(--color-ink);
+  background: var(--map-on);
+  color: #ffffff;
+}
+.map-tool-btn.is-on:hover {
+  background: var(--map-on-hover);
+}
+.map-tool-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  line-height: 1.1;
 }
 /* HIGH / LOW 在上，IFR 在下。 */
 .map-tool-chart {
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: 0.02em;
+  gap: 0;
 }
 /* 图层按钮上的警示点：有一层没取到，菜单关着也看得见。 */
 .map-tool-alert {
   position: absolute;
   top: 0.3rem;
   right: 0.3rem;
-  width: 0.45rem;
-  height: 0.45rem;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 9999px;
   background: var(--color-danger);
+  box-shadow: 0 0 0 1.5px var(--material-regular);
 }
-/* 图层菜单：从图层按钮向右弹出。 */
+/* 图层菜单：从图层按钮向右弹出，分组，每组一个小标题。 */
 .map-layer-flyout {
   position: absolute;
   z-index: 1;
@@ -651,18 +814,73 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 0.125rem;
+  gap: 0.25rem;
   width: 13rem;
   padding: 0.25rem;
   border-radius: var(--radius-card);
+  /* 高度上限由 MapToolbar 打开时按可见区底边写；放不下就在菜单里滚。 */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.map-layer-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.map-layer-group + .map-layer-group {
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border-subtle);
+}
+.map-layer-group-label {
+  padding: 0.25rem 0.6rem 0.125rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--color-muted);
 }
 .map-layer-flyout .map-layer-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2rem;
   text-align: left;
 }
 .map-layer-flyout .map-layer-failure {
   max-width: none;
   padding: 0.25rem 0.6rem;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
+}
+
+/* 手机：地图上能按的都至少 44 px 见方。位置不挪到拇指区：底部是抽屉（收起 72 px，
+   半屏时一半屏幕），模式条和工具栏放下面会在半屏那一档被盖住。 */
+@media (max-width: 767.98px) {
+  .map-mode-btn {
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0 0.5rem;
+  }
+  .map-tool-btn {
+    width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .map-layer-flyout .map-layer-btn {
+    min-height: 2.75rem;
+  }
+  .map-stage .maplibregl-ctrl-group button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  /* 署名的「i」：图标仍是 24 px，透明的伪元素向四周各伸 10 px，按得到的是 44 px。
+     上下左右各有 MapLibre 10 px 的外边距，不压到缩放钮。 */
+  .map-stage .maplibregl-ctrl-attrib-button::before {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+  .map-overlay > .map-notices {
+    top: 4rem;
+  }
 }
 
 /* 底部钉板（MapPinboard.vue）。贴在可见区底边，`bottom` 和 lib/pinboard.ts 的
@@ -751,11 +969,36 @@
   user-select: none;
 }
 .map-pin-tab:hover {
-  background: var(--surface-overlay);
+  background: var(--map-hover);
+}
+/* 开着的那张：顶上色条加粗、底色带一点类别色、名字加粗。和悬停（中性的墨色）分得开。
+   类别色取 CHART_STRIP_CLASS 用的同一组 Tailwind 色。 */
+.map-pin-tab.border-t-emerald-500 {
+  --pin-colour: var(--color-emerald-500);
+}
+.map-pin-tab.border-t-orange-500 {
+  --pin-colour: var(--color-orange-500);
+}
+.map-pin-tab.border-t-blue-500 {
+  --pin-colour: var(--color-blue-500);
+}
+.map-pin-tab.border-t-pink-500 {
+  --pin-colour: var(--color-pink-500);
+}
+.map-pin-tab.border-t-violet-500 {
+  --pin-colour: var(--color-violet-500);
 }
 .map-pin-tab.is-open {
-  background: var(--surface-overlay);
+  /* 色条从 3px 到 6px，上内边距少 3px，标签不跳。 */
+  border-top-width: 6px;
+  padding-top: calc(0.3rem - 3px);
+  background: color-mix(
+    in srgb,
+    var(--pin-colour, var(--color-ink)) 16%,
+    transparent
+  );
   color: var(--color-ink);
+  font-weight: 600;
 }
 /* 名称至多两行。 */
 .map-pin-name {
@@ -773,6 +1016,14 @@
   right: 0.3rem;
   width: 0.35rem;
   height: 0.35rem;
+  border-radius: 9999px;
+  background: var(--color-muted);
+}
+/* 同一颗点，排在字里（列表的图例、「自动」徽标）。 */
+.map-pin-auto-dot {
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
   border-radius: 9999px;
   background: var(--color-muted);
 }
@@ -831,6 +1082,27 @@
   display: flex;
   flex-direction: column;
   outline: none;
+  container: chart-viewer / inline-size;
+}
+/* 航图夜间时外框也是深色：浅色主题下一张反色的图嵌在白框里，眼睛还是被白框晃着。
+   can-ui 的深色令牌只挂在 `:root.dark` 上，子树里换不过去，所以这里照抄查看器用到的
+   那几项（值同 can-ui tokens.css 的 `:root.dark`）。组件同时挂 `dark`，
+   Tailwind 的 `dark:` 变体在里面也成立。 */
+.chart-viewer.is-night {
+  color-scheme: dark;
+  --surface: #0b0f14;
+  --surface-raised: #111820;
+  --surface-sunken: #080b0f;
+  --surface-overlay: #151d26;
+  --border-subtle: #1e2832;
+  --border-strong: #2c3a48;
+  --color-ink: #dce4ec;
+  --color-muted: #98a3af;
+  --color-faint: #778695;
+  --color-can: #47b5fa;
+  --material-regular: #111820;
+  --foreground: #dce4ec;
+  color: var(--color-ink);
 }
 .chart-viewer-beside {
   top: calc(var(--frame-top, var(--frame-bar-height)) + var(--shell-inset));
@@ -852,19 +1124,53 @@
   gap: 0.75rem;
   padding: 0.75rem 0.75rem 0.25rem 1rem;
 }
+/* 上一张 / 下一张钉住的航图，贴着关闭按钮。 */
+.chart-viewer-step {
+  display: flex;
+  flex-shrink: 0;
+  margin-right: -0.5rem;
+}
+/* 一行放下：手机 390px 上也不折行（折下去的那颗按钮孤零零占一行）。放不下时横向滚，
+   不折行；窄于 26rem 时倍率读数让位，缩放按钮还在。 */
 .chart-viewer-tools {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 0.125rem;
   padding: 0 0.5rem 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
   border-bottom: 1px solid var(--border-subtle);
+}
+.chart-viewer-tools > * {
+  flex-shrink: 0;
+}
+.chart-viewer-zoom {
+  width: 3rem;
+  text-align: center;
+}
+.chart-viewer-page {
+  white-space: nowrap;
+}
+@container chart-viewer (max-width: 26rem) {
+  .chart-viewer-zoom {
+    display: none;
+  }
+  .chart-viewer-tools {
+    padding-inline: 0.25rem;
+    gap: 0;
+  }
 }
 .chart-viewer-icon {
   min-width: 2.75rem;
   min-height: 2.75rem;
   padding: 0;
   justify-content: center;
+}
+/* 夜间开着：按钮看得出是按下的，不只靠 aria-pressed。 */
+.chart-viewer-icon[aria-pressed="true"] {
+  background: var(--surface-overlay);
+  color: var(--color-can);
 }
 .chart-viewer-scroller {
   position: absolute;
@@ -887,11 +1193,13 @@
   background: #ffffff;
   box-shadow: var(--shadow-card);
 }
+/* 夜间：反色、转回色相，再压对比度和亮度 —— 白底变成近黑（约 #121212）而不是纯黑，
+   黑线变成约 85% 的灰白而不是满白，暗处看图不晃眼。外圈比页面再暗一档，页边还看得见。 */
 .chart-viewer-scroller[data-night="true"] {
-  background: #000000;
+  background: #08090b;
 }
 .chart-viewer-scroller[data-night="true"] .chart-viewer-canvas {
-  filter: invert(1) hue-rotate(180deg);
+  filter: invert(1) hue-rotate(180deg) contrast(0.85) brightness(0.92);
 }
 
 /* 机场详情的「信息 / 航图」：选中那一段填品牌蓝，白字。用 --color-can-700，

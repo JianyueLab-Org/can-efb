@@ -8,6 +8,7 @@
  * 宽面板下两列、窄面板下一列，由 FieldGrid 按面板宽度决定。时分两格用 `group`，
  * 读屏软件读到的是「航路时间，小时」「航路时间，分钟」。
  */
+import { ref } from "vue";
 import { createTranslator } from "@/lib/i18n";
 import { FLIGHT_RULES, type Plan } from "@/lib/flightPlan";
 import Field from "@/components/ui/Field.vue";
@@ -57,6 +58,7 @@ const TEXT_FIELDS = [
     mono: true,
     upper: false,
     placeholder: "1230",
+    numeric: true,
     max: 4,
   },
   { key: "arrival", mono: true, upper: true, placeholder: "ZSSS", max: 4 },
@@ -70,6 +72,22 @@ const TEXT_FIELDS = [
   numeric?: boolean;
   max?: number;
 }[];
+
+const formEl = ref<HTMLFormElement | null>(null);
+
+/**
+ * 422 之后把焦点放到第一个标红的格子（按页面顺序）。返回 false＝一格都没有，调用方
+ * 把焦点放到摘要上。
+ */
+function focusFirstInvalid(): boolean {
+  const first = formEl.value?.querySelector<HTMLElement>(
+    '[aria-invalid="true"]',
+  );
+  if (!first) return false;
+  first.focus();
+  return true;
+}
+defineExpose({ focusFirstInvalid });
 
 const PAIRS = [
   {
@@ -88,9 +106,9 @@ const PAIRS = [
 </script>
 
 <template>
-  <form class="space-y-6" @submit.prevent="emit('submit')">
+  <form ref="formEl" class="space-y-6" @submit.prevent="emit('submit')">
     <fieldset :disabled="disabled" class="space-y-6">
-      <PanelSection :title="t('flightplan.sections.flight')" :level="3">
+      <PanelSection :title="t('flightplan.sections.flight')">
         <FieldGrid>
           <Field
             :label="t('flightplan.fields.flightRules')"
@@ -178,7 +196,7 @@ const PAIRS = [
         </FieldGrid>
       </PanelSection>
 
-      <PanelSection :title="t('flightplan.sections.route')" :level="3">
+      <PanelSection :title="t('flightplan.sections.route')">
         <FieldGrid>
           <Field
             :label="t('flightplan.fields.route')"

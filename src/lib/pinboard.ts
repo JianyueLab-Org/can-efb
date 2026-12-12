@@ -130,6 +130,37 @@ export function pinboardView(
   return quiet ? { kind: "noPins" } : { kind: "groups", groups: [...groups] };
 }
 
+// ------------------------------------------------------------------ 查看器里换张
+
+/** 一张钉住的航图和它的机场。 */
+export interface PinnedChart {
+  chart: ChartEntry;
+  icao: string;
+  role: PinRole;
+}
+
+/** 钉板上从左到右的顺序：按计划顺序一个机场一组，组内是标签的顺序。 */
+export function pinSequence(groups: readonly PinboardGroup[]): PinnedChart[] {
+  return groups.flatMap((g) =>
+    g.tabs.map((tab) => ({ chart: tab.chart, icao: g.icao, role: g.role })),
+  );
+}
+
+/**
+ * 查看器里的上一张 / 下一张钉住的航图，跨机场、两头循环。开着的那张没钉住、或者只钉
+ * 了一张时回 null（按钮不出现）。同一张图在两组里（起降同一个机场）时按第一次出现算。
+ */
+export function stepPinned(
+  sequence: readonly PinnedChart[],
+  currentId: number,
+  direction: 1 | -1,
+): PinnedChart | null {
+  if (sequence.length < 2) return null;
+  const at = sequence.findIndex((p) => p.chart.id === currentId);
+  if (at < 0) return null;
+  return sequence[(at + direction + sequence.length) % sequence.length]!;
+}
+
 // ------------------------------------------------------------------ 键盘
 
 /**

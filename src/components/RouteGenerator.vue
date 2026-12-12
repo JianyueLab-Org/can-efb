@@ -22,8 +22,10 @@
  * 限制和空域**只摆原文，不做判断**：它们的生效时间是散文（「byNOTAM」「每日
  * 0700-0830」），一个自作主张读懂了的规划器比一个把原文摆出来的危险得多。
  */
-import { computed, ref } from "vue";
+import { computed, onMounted, ref, useId } from "vue";
 import { createTranslator } from "@/lib/i18n";
+import { levelInputFt } from "@/lib/levelInput";
+import { loadFlightPlan } from "@/lib/planStore";
 import { publishToMap } from "@/lib/mapBus";
 import { saveDraft } from "@/lib/planDraft";
 import { isForbiddenStatus } from "@/lib/requestState";
@@ -45,8 +47,28 @@ const t = createTranslator(props.messages);
 const from = ref("");
 const to = ref("");
 const level = ref("");
+/** 交给 can-db 的英尺。框里写的是高度层，见 lib/levelInput.ts。 */
+const levelFt = computed(() => levelInputFt(level.value));
+
+/**
+ * 三个框都空着时，用已提交的计划填上：多数人生成的就是自己那份计划的航路。读不到计划
+ * 或没有计划就留空 —— 留空是框的本来样子，不是在说「你没有计划」。人先动了框就不填。
+ */
+onMounted(async () => {
+  const result = await loadFlightPlan<{
+    departure: string;
+    arrival: string;
+    cruisingAltitude: string;
+  }>();
+  if (!result.ok || !result.data) return;
+  if (from.value || to.value || level.value) return;
+  from.value = result.data.departure ?? "";
+  to.value = result.data.arrival ?? "";
+  level.value = result.data.cruisingAltitude ?? "";
+});
+const levelHintId = useId();
 /*
- * 「不使用受限汇编」以前是这里的一个勾选框，只管航路生成。现在是全站一个开关，在
+ * 「显示受限汇编」以前是这里的一个勾选框，只管航路生成。现在是全站一个开关，在
  * 设置页，所有 can-db 请求一起跟着走（lib/naip.ts）—— 只排掉航路里的 NAIP、图上却
  * 照样画着它，给出去的就是一份自相矛盾的东西。
  */
@@ -96,21 +118,22 @@ const arrivalPoint = computed(() =>
 async function generate() {
   const a = from.value.trim().toUpperCase();
   const b = to.value.trim().toUpperCase();
-  if (!a || !b) return;
+  if (!a || !b || levelFt.value === "invalid") return;
+  const ft = levelFt.value ?? undefined;
 
   busy.value = true;
   outcome.value = null;
   plan.value = null;
 
   try {
-    const result = await planRoute(a, b, Number(level.value) || undefined);
+    const result = await planRoute(a, b, ft);
     plan.value = result;
     route.value = result.route;
     publishToMap({
       points: planToMapPoints(result),
       label: `${result.from} → ${result.to}`,
-      // 高度框是英尺（见文案）；留空就没有剖面。
-      cruiseFt: Number(level.value) > 0 ? Number(level.value) : undefined,
+      // 高度框换算成英尺（lib/levelInput.ts）；留空就没有剖面。
+      cruiseFt: ft,
     });
   } catch (e) {
     // 四种答案，不合并成一句「失败」：400 是改输入；404 是这对机场在这个高度上没有
@@ -168,10 +191,10 @@ function toFlightPlan() {
           }}</span>
           <input
             v-model="from"
-            class="input font-mono uppercase"
+            class="input font-mono uppercase placeholder:font-sans placeholder:normal-case"
             maxlength="4"
             autocomplete="off"
-            placeholder="ZBAA"
+            :placeholder="t('route.example', { value: 'ZBAA' })"
           />
         </label>
         <label class="block">
@@ -180,10 +203,10 @@ function toFlightPlan() {
           }}</span>
           <input
             v-model="to"
-            class="input font-mono uppercase"
+            class="input font-mono uppercase placeholder:font-sans placeholder:normal-case"
             maxlength="4"
             autocomplete="off"
-            placeholder="ZSSS"
+            :placeholder="t('route.example', { value: 'ZSSS' })"
           />
         </label>
         <label class="block">
@@ -192,18 +215,34 @@ function toFlightPlan() {
           }}</span>
           <input
             v-model="level"
-            class="input font-mono"
-            inputmode="numeric"
+            class="input font-mono uppercase placeholder:font-sans placeholder:normal-case"
             autocomplete="off"
-            placeholder="35000"
+            autocapitalize="characters"
+            spellcheck="false"
+            :aria-invalid="levelFt === 'invalid'"
+            :aria-describedby="levelHintId"
+            :placeholder="t('route.example', { value: 'FL350' })"
           />
+          <span
+            :id="levelHintId"
+            class="mt-1 block text-xs"
+            :class="levelFt === 'invalid' ? 'text-danger' : 'text-muted'"
+          >
+            {{
+              levelFt === "invalid"
+                ? t("route.generate.levelInvalid")
+                : levelFt
+                  ? t("route.generate.levelFt", { ft: String(levelFt) })
+                  : t("route.generate.levelHint")
+            }}
+          </span>
         </label>
       </div>
 
       <button
         type="submit"
         class="btn btn-primary self-start"
-        :disabled="busy || !from.trim() || !to.trim()"
+        :disabled="busy || !from.trim() || !to.trim() || levelFt === 'invalid'"
       >
         {{ busy ? t("route.generate.working") : t("route.generate.action") }}
       </button>

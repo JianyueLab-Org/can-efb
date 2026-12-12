@@ -129,6 +129,11 @@ const emit = defineEmits<{
   view3d: [boolean];
   /** 一张降水瓦片的结果。见 `useWeatherLayer` 的 `noteTile`。 */
   weatherTile: [outcome: WeatherTileOutcome];
+  /**
+   * 视野西北角的读数。它画在 `MapStage` 左上那一列控件里（工具栏下面），跟着控件的
+   * 高度走；绝对定位在地图上时，模式条多一行（提示、图例）就把它压在底下。
+   */
+  corner: [nw: string];
 }>();
 
 /**
@@ -337,6 +342,8 @@ const props = defineProps<{
   weather?: boolean;
   /** 降水瓦片的时间桶（`lib/weather.ts` 的 `weatherBucket`），变了就换瓦片地址。 */
   weatherBucket?: number;
+  /** 专注航路：计划以外的航路网压淡（`chartStyle.ts` 的 `StyleOptions`）。 */
+  routeFocus?: boolean;
   label: string;
   /**
    * 地图起不来时显示的两句话，**已翻译**。
@@ -361,7 +368,8 @@ const props = defineProps<{
 }>();
 
 const container = ref<HTMLDivElement | null>(null);
-const corners = ref({ nw: "", se: "" });
+/** 东南角的读数。西北角的经 `corner` 事件交给 MapStage。 */
+const cornerSe = ref("");
 
 /**
  * 起不来时说出来，而不是留一块沉默的色块。
@@ -437,10 +445,8 @@ function theme(): Theme {
 function updateCorners() {
   if (!map) return;
   const b = map.getBounds();
-  corners.value = {
-    nw: formatLatLon(b.getNorth(), b.getWest()),
-    se: formatLatLon(b.getSouth(), b.getEast()),
-  };
+  cornerSe.value = formatLatLon(b.getSouth(), b.getEast());
+  emit("corner", formatLatLon(b.getNorth(), b.getWest()));
 }
 
 /**
@@ -486,6 +492,7 @@ function applyStyle() {
     theme(),
     props.litLegs ?? [],
     planAirports.value,
+    { routeFocus: Boolean(props.routeFocus) },
   )) {
     if (!map.getLayer(p.layer)) continue;
     const current =
@@ -955,6 +962,9 @@ watch(() => props.weatherBucket, applyWeather);
    对象，所以按引用比。 */
 watch(() => props.litLegs, applyStyle);
 
+/* 专注航路同样只改样式。 */
+watch(() => props.routeFocus, applyStyle);
+
 /* 起降机场换了，`airport-labels` 让名字的那份清单跟着换。比代号串：面板推来内容相同的
    新数组不重设样式。 */
 watch(() => planAirports.value.join(","), applyStyle);
@@ -1011,8 +1021,7 @@ onBeforeUnmount(() => {
       {{ failureMessage }}
     </p>
 
-    <!-- 角落坐标标注：航路图上用来读当前视野范围的那两个数。 -->
-    <span class="map-corner map-corner-nw">{{ corners.nw }}</span>
-    <span class="map-corner map-corner-se">{{ corners.se }}</span>
+    <!-- 东南角坐标读数。西北角的在 MapStage 左上那一列里（`corner` 事件）。 -->
+    <span class="map-corner map-corner-se">{{ cornerSe }}</span>
   </div>
 </template>

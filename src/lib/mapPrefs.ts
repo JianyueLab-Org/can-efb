@@ -65,6 +65,12 @@ export interface LayerPrefs {
    * 值补上。
    */
   oceanic: boolean;
+  /**
+   * 专注航路（工具栏「专注」）：计划以外的航路和航路点压淡，计划、在线管制、降水
+   * 照常。打开时顺带打开管制和天气（`MapStage` 的 `toggleRouteFocus`），关掉时不动
+   * 它们。后来加的键，旧偏好里没有，`readPrefs` 按默认值补上。
+   */
+  routeFocus: boolean;
 }
 
 /**
@@ -98,6 +104,8 @@ export const DEFAULT_PREFS: LayerPrefs = {
   pinboard: true,
   // **默认关。** 只有越洋飞行才用得上，而它从缩到最小就开始画。
   oceanic: false,
+  // **默认关。** 默认的是一张完整的航图；飞行中只想看自己那条线时自己开。
+  routeFocus: false,
 };
 
 function localStorageOrNull(): Storage | null {
@@ -127,6 +135,7 @@ export function readPrefs(
     if (!isIfrChart(saved.chart)) delete saved.chart;
     if (typeof saved.pinboard !== "boolean") delete saved.pinboard;
     if (typeof saved.oceanic !== "boolean") delete saved.oceanic;
+    if (typeof saved.routeFocus !== "boolean") delete saved.routeFocus;
     return { ...DEFAULT_PREFS, ...saved };
   } catch {
     return { ...DEFAULT_PREFS };

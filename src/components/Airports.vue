@@ -1,3 +1,24 @@
+<script lang="ts">
+import { navigate } from "astro:transitions/client";
+
+/** 机场页的路径和挂着的实例数，`<script setup>` 里写。 */
+let airportsPath: string | null = null;
+let mountedCount = 0;
+
+/*
+ * 本页记的 null 条目，Astro 的路由器不管（见下面组件的文件头）。从别的页面「前进」或
+ * 「后退」到其中一条时，地址变了、页面却还是别的那一页 —— 这里补一次导航，把机场页
+ * 换上来。机场页挂着时它自己处理，这里不动。
+ */
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", (event) => {
+    if (event.state !== null || mountedCount > 0) return;
+    if (!airportsPath || location.pathname !== airportsPath) return;
+    void navigate(location.href, { history: "replace" });
+  });
+}
+</script>
+
 <script setup lang="ts">
 /**
  * 机场索引。数据来自 **can-db**（航行资料库），挂载后在浏览器里取。
@@ -13,10 +34,32 @@
  *
  * 点某一行时**不重推整层**，只多带一个 `focus`：地图把镜头对过去，不重新框住全
  * 国 —— 否则用户刚才的缩放会被每一次点击丢掉一遍。
+ *
+ * ## 打开的机场写在地址栏里
+ *
+ * `/airports?icao=ZSPD&tab=charts`：能收藏、能分享，浏览器的「后退」回到列表而不是
+ * 离开这一页。打开一个机场 `pushState`，换标签 `replaceState`（后退不在两个标签之
+ * 间来回翻）。路由本身不变，`/airports` 登记在 can-ui 的 SITE_PAGES 里。
+ *
+ * **Astro 的 ClientRouter 也听 `popstate`，而且先于这里。** 带 state 的条目它当成自
+ * 己的：同一页之间后退，它也会重新取一遍整页再换上 —— 岛屿重挂，搜索词和焦点全丢。
+ * 它只放过 state 为 null 的条目（浏览器为锚点建的那种），所以这一页在历史里记的条目
+ * 一律是 null：第一次打开机场时先把当前这条换成 null，再推。离开这一页再回来时这些
+ * 条目它不管，由文件末尾模块级的那个监听把页面接回来（`navigate`）。
  */
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useId,
+  watch,
+} from "vue";
+import { Icon } from "@jianyuelab-org/can-ui";
 import { createTranslator } from "@/lib/i18n";
 import { focusMap, publishToMap } from "@/lib/mapBus";
+import { loadFlightPlan } from "@/lib/planStore";
 import { unwrapList } from "@/lib/aip";
 import { dbFetch, hideNaip } from "@/lib/naip";
 import { fromDbResponse, LOADING, type RequestState } from "@/lib/requestState";
@@ -64,11 +107,83 @@ async function load() {
     list,
     (l) => !l.length,
   );
+  applyQuery();
 }
 
-onMounted(() => void load());
-// 「不使用受限汇编」变了（设置页，或另一个标签页）：列表按新级别重取。
+onMounted(() => {
+  pagePath = location.pathname;
+  airportsPath = pagePath;
+  mountedCount++;
+  window.addEventListener("popstate", onPopState);
+  void load();
+  void loadPlanAirports();
+});
+onBeforeUnmount(() => {
+  mountedCount--;
+  window.removeEventListener("popstate", onPopState);
+});
+// 「显示受限汇编」变了（设置页，或另一个标签页）：列表按新级别重取。
 watch(hideNaip, () => void load());
+
+// ---------------------------------------------------------------- 地址栏
+
+type DetailTab = "info" | "charts";
+/**
+ * 当前这条是本页从列表推出来的（它前面一条就是列表）。「返回列表」据此决定是后退一
+ * 步，还是原地把地址换回列表（深链接直接打开时，前面没有列表那一条）。
+ */
+let openedFromList = false;
+let pagePath = "/airports";
+const tab = ref<DetailTab>("info");
+
+function readQuery(): { icao: string; tab: DetailTab } {
+  const params = new URLSearchParams(location.search);
+  return {
+    icao: (params.get("icao") ?? "").trim().toUpperCase(),
+    tab: params.get("tab") === "charts" ? "charts" : "info",
+  };
+}
+
+function urlFor(icao: string | null, value: DetailTab): string {
+  if (!icao) return pagePath;
+  const params = new URLSearchParams({ icao });
+  if (value === "charts") params.set("tab", "charts");
+  return `${pagePath}?${params}`;
+}
+
+/**
+ * 照地址栏摆：有 `icao` 就开那个机场，没有就回列表。列表还没到时什么都不做，到了
+ * 再调一次（`load` 末尾）。库里没有这个代号（比如换了级别后看不到了）就回列表，
+ * 把代号放进搜索框 —— 下面那句「没有匹配的机场」正是实情。
+ */
+function applyQuery() {
+  if (state.value.kind !== "data") return;
+  const q = readQuery();
+  if (!q.icao) {
+    if (selected.value) closeDetail();
+    return;
+  }
+  const airport = airports.value.find((a) => a.icao === q.icao);
+  if (!airport) {
+    if (selected.value) closeDetail();
+    query.value = q.icao;
+    return;
+  }
+  tab.value = q.tab;
+  if (selected.value?.icao !== airport.icao) open(airport);
+}
+
+/** 带 state 的条目归 Astro 管（见文件头），null 的才是本页记的。 */
+function onPopState(event: PopStateEvent) {
+  if (location.pathname !== pagePath || event.state !== null) return;
+  openedFromList = readQuery().icao !== "";
+  applyQuery();
+}
+
+watch(tab, (value) => {
+  if (!selected.value) return;
+  history.replaceState(history.state, "", urlFor(selected.value.icao, value));
+});
 
 async function reload() {
   await load();
@@ -99,14 +214,28 @@ function setResultRef(icao: string, el: Element | null) {
 }
 
 /**
- * 从详情返回列表：焦点必须跟着走，否则「返回列表」按钮随 AirportDetail 一起卸
+ * 「返回列表」。从列表点进来的，后退一步（地址栏和后退键是同一件事）；从深链接直接
+ * 打开的，后面没有列表那一条，原地把地址换回 `/airports`。
+ */
+function back() {
+  if (openedFromList) {
+    history.back();
+    return;
+  }
+  history.replaceState(history.state, "", pagePath);
+  closeDetail();
+}
+
+/**
+ * 从详情回到列表：焦点必须跟着走，否则「返回列表」按钮随 AirportDetail 一起卸
  * 载，焦点会静静地掉回 `<body>` —— 读屏用户和纯键盘用户都感觉不到自己回到了哪
  * 里。优先落回刚才选中的那一行（多半还在原地：`query` 没变），它已经不在筛选结
  * 果里就退回搜索框——那是这个视图里恒在的东西。
  */
-function back() {
+function closeDetail() {
   const icao = selected.value?.icao;
   selected.value = null;
+  tab.value = "info";
   nextTick(() => {
     const item = icao ? resultRefs.get(icao) : undefined;
     (item ?? searchInput.value)?.focus();
@@ -152,8 +281,17 @@ const matchCount = computed(() => {
   ).length;
 });
 
+/** 从列表里挑中：开它，并在历史里记一条（null 条目，见文件头）。 */
+function show(airport: Airport) {
+  tab.value = "info";
+  if (history.state !== null) history.replaceState(null, "", location.href);
+  history.pushState(null, "", urlFor(airport.icao, "info"));
+  openedFromList = true;
+  open(airport);
+}
+
 /**
- * 挑中一个机场：**只推那一个**，不铺全量，再把镜头对过去。
+ * 打开一个机场：**只推那一个**，不铺全量，再把镜头对过去。
  *
  * 从前这里推的是 433 个机场的全量点集，而且一进页面就推。两个后果：地图变成一片
  * 麻点，看不出任何东西；更要紧的是它**盖掉了成员自己那条飞行计划** —— 地图是常
@@ -164,7 +302,7 @@ const matchCount = computed(() => {
  * 先推点、再对焦，顺序是要紧的：地图收到新的点会把旧焦点作废（否则它不框选新内
  * 容），对焦要落在那之后。
  */
-function show(airport: Airport) {
+function open(airport: Airport) {
   selected.value = airport;
   publishToMap({
     markers: [
@@ -179,6 +317,38 @@ function show(airport: Airport) {
   });
   focusMap({ kind: "point", lat: airport.lat, lon: airport.lon, zoom: 10 });
 }
+
+// ---------------------------------------------------------------- 本次飞行的机场
+
+type PlanRole = "departure" | "arrival" | "alternate";
+const PLAN_ROLES: PlanRole[] = ["departure", "arrival", "alternate"];
+const quickTitleId = useId();
+const planCodes = ref<Partial<Record<PlanRole, string>> | null>(null);
+
+/**
+ * 搜索框空着时摆出计划里的起飞、落地、备降：最常查的就是这三个。读不到计划就不摆
+ * —— 那一块不出现不等于说「你没有计划」，下面的提示照常。
+ */
+async function loadPlanAirports() {
+  const result = await loadFlightPlan<Record<PlanRole, string>>();
+  planCodes.value = result.ok ? result.data : null;
+}
+
+const quickPicks = computed(() => {
+  const codes = planCodes.value;
+  if (!codes) return [];
+  const seen = new Set<string>();
+  const out: { role: PlanRole; airport: Airport }[] = [];
+  for (const role of PLAN_ROLES) {
+    const code = (codes[role] ?? "").trim().toUpperCase();
+    if (!code || seen.has(code)) continue;
+    const airport = airports.value.find((a) => a.icao === code);
+    if (!airport) continue;
+    seen.add(code);
+    out.push({ role, airport });
+  }
+  return out;
+});
 </script>
 
 <template>
@@ -210,6 +380,7 @@ function show(airport: Airport) {
 
   <AirportDetail
     v-else-if="selected"
+    v-model:tab="tab"
     :airport="selected"
     :aip-access="aipAccess"
     :messages="messages"
@@ -231,6 +402,37 @@ function show(airport: Airport) {
         />
       </template>
     </Field>
+
+    <section
+      v-if="!query.trim() && quickPicks.length"
+      :aria-labelledby="quickTitleId"
+      class="flex flex-col gap-2"
+    >
+      <h2 :id="quickTitleId" class="text-xs font-medium text-muted">
+        {{ t("airports.quick.title") }}
+      </h2>
+      <ul class="quick-list">
+        <li v-for="pick in quickPicks" :key="pick.airport.icao">
+          <button
+            type="button"
+            class="quick-row"
+            :ref="(el) => setResultRef(pick.airport.icao, el as Element | null)"
+            @click="show(pick.airport)"
+          >
+            <span class="text-xs text-muted">{{
+              t(`airports.quick.${pick.role}`)
+            }}</span>
+            <span class="font-mono text-sm font-semibold text-ink">{{
+              pick.airport.icao
+            }}</span>
+            <span class="truncate text-sm text-muted">{{
+              pick.airport.name
+            }}</span>
+            <Icon name="chevronRight" class="size-4 text-faint" />
+          </button>
+        </li>
+      </ul>
+    </section>
 
     <p v-if="!query.trim()" class="text-sm text-muted" role="status">
       {{ t("airports.prompt", { count: String(airports.length) }) }}
@@ -289,3 +491,34 @@ function show(airport: Airport) {
     </ul>
   </div>
 </template>
+
+<style scoped>
+.quick-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+.quick-list > li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.quick-row {
+  display: grid;
+  grid-template-columns: 4rem 3.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.75rem;
+  text-align: left;
+  transition: background-color 120ms ease-out;
+}
+.quick-row:hover {
+  background: var(--surface-sunken);
+}
+.quick-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ring-brand);
+}
+</style>

@@ -39,8 +39,11 @@ const props = defineProps<{
   phone: boolean;
   /** 全部航图列表开着。手机上钉板按钮开的是它。 */
   listOpen: boolean;
-  /** 实时或降水没取到。别的层的失败在工具栏的图层菜单里。 */
-  failure: "live" | "weather" | null;
+  /**
+   * 实时、降水里没取到的那几层，按失败先后。两层可能同时失败，各说一句。别的层的失
+   * 败在工具栏的图层菜单里。
+   */
+  failures: readonly ("live" | "weather")[];
   text: MapModeBarText;
 }>();
 
@@ -73,9 +76,9 @@ function isOn(id: ModeToggle): boolean {
 }
 
 /** 没取到的是哪一层。`live` 是机组和管制共用的那一次取数，两个名字都报。 */
-function failureText(): string {
+function failureText(id: "live" | "weather"): string {
   const layer =
-    props.failure === "live"
+    id === "live"
       ? `${props.text.traffic} · ${props.text.atc}`
       : props.text.weather;
   return props.text.layerFailed.replace("{layer}", layer);
@@ -117,18 +120,22 @@ function failureText(): string {
     </div>
 
     <!--
-      没取到的那一层。它已经退回关了 —— 没有这一句，它就是安静地从图上消失，和
-      「这一带没有数据」长得一模一样。
+      没取到的那几层。它们已经退回关了 —— 没有这一句，它就是安静地从图上消失，和
+      「这一带没有数据」长得一模一样。同时失败的几层一层一行，不互相盖掉。
     -->
-    <div v-if="failure" class="map-layer-failure glass" role="status">
-      <span>{{ failureText() }}</span>
-      <button
-        type="button"
-        class="link shrink-0"
-        @click="emit('retry', failure)"
+    <div v-if="failures.length" class="map-modebar-failures">
+      <div
+        v-for="id in failures"
+        :key="id"
+        class="map-layer-failure glass"
+        role="status"
+        :data-layer="id"
       >
-        {{ text.retry }}
-      </button>
+        <span>{{ failureText(id) }}</span>
+        <button type="button" class="link shrink-0" @click="emit('retry', id)">
+          {{ text.retry }}
+        </button>
+      </div>
     </div>
   </div>
 </template>
