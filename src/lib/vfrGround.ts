@@ -1,7 +1,7 @@
 /**
  * VFR 地面底图：两个 source 的名字、瓦片地址、署名、失败判定。
  *
- * 瓦片来自本站的 `/tiles/` 路由（`src/server/tiles.ts`）。地址写**绝对**的：矢量瓦片
+ * 瓦片来自本站域名下的 `/tiles/`，由 Cloudflare Worker 应答（`workers/tiles/`）。地址写**绝对**的：矢量瓦片
  * 在 MapLibre 的 worker 里取，worker 的基地址是 blob:，相对地址解析不出来。
  */
 export const VFR_GROUND_SOURCE = "vfr-ground";

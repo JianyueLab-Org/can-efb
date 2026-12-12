@@ -1,0 +1,15 @@
+# VFR 地面瓦片 Worker。部署：CI（.github/workflows/deploy.yml 的 tiles 任务），
+# 本地 bunx wrangler deploy --config workers/tiles/wrangler.toml。
+name = "can-efb-tiles"
+main = "src/index.ts"
+account_id = "1344283b90644ea93270ebf020c5c3d6"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+routes = [
+  { pattern = "efb.ceruleanavi.net/tiles/*", zone_name = "ceruleanavi.net" },
+]
+
+[[r2_buckets]]
+binding = "TILES"
+bucket_name = "can-efb-tiles"

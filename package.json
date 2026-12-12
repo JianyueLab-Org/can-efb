@@ -13,7 +13,7 @@
     "astro": "astro",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "astro check && node ./scripts/typecheck-vue.mjs",
+    "typecheck": "astro check && node ./scripts/typecheck-vue.mjs && tsc -p workers/tiles",
     "check:style": "bun run scripts/check-style.mjs",
     "check:i18n": "node ./scripts/check-i18n-keys.mjs",
     "check:pages": "can-ui-check-pages efb",
@@ -31,6 +31,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",
+    "@cloudflare/workers-types": "^5.20261210.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/bun": "^1.4.0",
     "@types/node": "^26.1.2",
@@ -41,6 +42,7 @@
     "topojson-client": "^3.1.0",
     "typescript": "^6.0.3",
     "vue-tsc": "^3.2.0",
-    "world-atlas": "^2.0.2"
+    "world-atlas": "^2.0.2",
+    "wrangler": "^4.173.1"
   }
 }
