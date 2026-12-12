@@ -34,18 +34,7 @@ export function nextRadioIndex(
   current: number,
   length: number,
 ): number | null {
-  switch (key) {
-    case "ArrowDown":
-    case "ArrowRight":
-      return (current + 1) % length;
-    case "ArrowUp":
-    case "ArrowLeft":
-      return (current - 1 + length) % length;
-    case "Home":
-      return 0;
-    case "End":
-      return length - 1;
-    default:
-      return null;
-  }
+  const mapped =
+    key === "ArrowDown" ? "ArrowRight" : key === "ArrowUp" ? "ArrowLeft" : key;
+  return nextTabIndex(mapped, current, length);
 }

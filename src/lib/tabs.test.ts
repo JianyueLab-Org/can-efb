@@ -47,6 +47,7 @@ describe("nextTabIndex", () => {
 describe("nextRadioIndex", () => {
   test("上下左右都能换，两头折返", () => {
     expect(nextRadioIndex("ArrowDown", 0, 3)).toBe(1);
+    expect(nextRadioIndex("ArrowDown", 2, 3)).toBe(0);
     expect(nextRadioIndex("ArrowRight", 2, 3)).toBe(0);
     expect(nextRadioIndex("ArrowUp", 0, 3)).toBe(2);
     expect(nextRadioIndex("ArrowLeft", 1, 3)).toBe(0);
