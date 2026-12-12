@@ -71,6 +71,13 @@ export class NodeFileSource implements Source {
     return this.handle;
   }
 
+  /** 关掉打开过的句柄并忘掉它；没开过就什么都不做。线上归档常开，只有测试要关。 */
+  async close(): Promise<void> {
+    const handle = this.handle;
+    this.handle = null;
+    if (handle) await (await handle).close();
+  }
+
   async getBytes(offset: number, length: number): Promise<RangeResponse> {
     const fh = await this.file();
     const buf = Buffer.alloc(length);

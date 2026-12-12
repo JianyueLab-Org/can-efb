@@ -51,6 +51,7 @@ describe("NodeFileSource", () => {
     expect(Buffer.from(mid.data).toString()).toBe("3456");
     const tail = await source.getBytes(8, 10);
     expect(Buffer.from(tail.data).toString()).toBe("89");
+    await source.close();
   });
 });
 
