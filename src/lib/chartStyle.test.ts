@@ -24,6 +24,7 @@ import {
   ZOOM,
   type ChartLayer,
   type Theme,
+  VFR_LAYER_IDS,
 } from "@/lib/chartStyle";
 import {
   AIRCRAFT_SHAPE,
@@ -856,5 +857,41 @@ describe("在线管制", () => {
     expect(AIRSPACE.atcAreaFillOpacity).toBeLessThan(
       AIRSPACE.atcTraconFillOpacity,
     );
+  });
+});
+
+describe("VFR 地面图层", () => {
+  test("默认隐藏，只在 VFR 时由 RouteMap 打开", () => {
+    for (const id of VFR_LAYER_IDS) {
+      expect(layer(id).layout?.visibility).toBe("none");
+    }
+  });
+
+  test("夹在陆地填充和海岸线之间", () => {
+    const ids = buildStyle("light").layers.map((l) => l.id);
+    const from = ids.indexOf("land-detail");
+    const to = ids.indexOf("land-detail-outline");
+    for (const id of VFR_LAYER_IDS) {
+      const at = ids.indexOf(id);
+      expect(at).toBeGreaterThan(from);
+      expect(at).toBeLessThan(to);
+    }
+  });
+
+  test("瓦片地址带站点 origin 和版本", () => {
+    const style = buildStyle("light", [], [], {
+      vfrTiles: { origin: "https://efb.test", version: "20261212" },
+    });
+    const ground = style.sources["vfr-ground"] as { tiles: string[] };
+    const dem = style.sources["vfr-dem"] as {
+      tiles: string[];
+      encoding: string;
+      maxzoom: number;
+    };
+    expect(ground.tiles[0]).toBe(
+      "https://efb.test/tiles/ground@20261212/{z}/{x}/{y}",
+    );
+    expect(dem.encoding).toBe("terrarium");
+    expect(dem.maxzoom).toBe(9);
   });
 });
