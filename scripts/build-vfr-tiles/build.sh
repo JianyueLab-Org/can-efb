@@ -8,7 +8,7 @@
 #
 # 产物在 .temp/vfr-tiles/<YYYYMMDD>/，下载和中间文件在 .temp/vfr-build/（可重复使用）。
 # .temp/vfr-build/ 里已下好的文件原样复用，不会去取新版；要用最新数据重建，先删掉这个目录。
-# 所有工具经 nix 取，系统上不装任何东西。上传步骤见 deploy/tiles-loader.yaml。
+# 所有工具经 nix 取，系统上不装任何东西。上传用同目录的 upload.sh。
 set -euo pipefail
 
 if [ -z "${IN_VFR_SHELL:-}" ]; then
