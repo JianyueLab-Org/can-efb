@@ -16,21 +16,23 @@
  *   席位的 Covering / Extending 名字落在进近多边形上，也画。
  * - **都对不上的非场面席位**（实际上就是没有进近多边形的进近）：以视野半径画一个
  *   虚线圈，上限 400 海里。圈是替身，有真几何的就不画圈。
- * - **场面席位**（放行 / 地面 / 塔台）和**对不上任何范围的**：点。对不上的不吞掉 ——
- *   位置不准的点至少还说明"有人在"。
- * - **场面席位和进近的 Extending**：`ZSPD_TWR` 写 `Extending - ZSSS`，在虹桥再标
- *   一个 `ZSSS_TWR`；`ZSPD_APP` 同理标 `ZSSS_APP`，另外照上面那条画虹桥的进近多
+ * - **场面席位**（放行 / 地面 / 塔台）和 **ATIS**：不画点，并进机场标牌（`lib/atcTags.ts`），
+ *   一个场一张，四格 D G T A 亮着哪格就是哪个席位有人。
+ * - **对不上任何范围的**：点。对不上的不吞掉 —— 位置不准的点至少还说明"有人在"。
+ * - **场面席位和进近的 Extending**：`ZSPD_TWR` 写 `Extending - ZSSS`，虹桥的标牌
+ *   点亮 T；`ZSPD_APP` 在虹桥标一个 `ZSSS_APP` 的点，另外照上面那条画虹桥的进近多
  *   边形。坐标取机场表（can-radar 的 `extendingFieldsFor` / `addExtended`）。那个
- *   场已经有人登着同一个席位就不标。
- * - **ATIS**：琥珀色的点，Extending 同上（`ZSPD_ATIS` → `ZSSS_ATIS`）。
+ *   场已经有人登着同一个席位就不标。ATIS 同理（`ZSPD_ATIS` → 虹桥点亮 A）。
  *
- * 标注照 can-radar：区域那块标在第一块边界的外接框中心，进近标在多边形最北的那个
- * 顶点，写「呼号 频率」。
+ * 标注的位置照 can-radar：区域那块标在第一块边界的外接框中心，进近标在多边形最北的
+ * 那个顶点。写的字是这里自己定的：区域写扇区名（`sectorName`），进近写「扇区 APP」，
+ * 不写频率（频率在详情卡里）；区域底下另写一行情报区代号，和扇区名相同时不写。
  */
 import type { Feature, FeatureCollection, Geometry, Position } from "geojson";
-import type { DatafeedController } from "@/lib/datafeed";
+import { controllerCoord, type DatafeedController } from "@/lib/datafeed";
 import type { LatLon } from "@/lib/geo";
 import { isLocalPosition, ownsAirspace } from "@/lib/atc";
+import { buildAtcTags } from "@/lib/atcTags";
 import { stationField } from "@/lib/airportCodes";
 import {
   allowsExtending,
@@ -299,17 +301,44 @@ function fieldHasSamePosition(
   );
 }
 
-/** 要不要去取机场坐标表：有区域 / FSS 以外的席位或 ATIS 写了 Extending 才取。 */
+/**
+ * 要不要去取机场坐标表（连带三字码表）：机场标牌要落在机场上，所以有场面席位或 ATIS
+ * 在线就取；此外区域 / FSS 以外的席位写了 Extending 也取。
+ */
 export function wantsAirportCoords(
   controllers: DatafeedController[],
   atis: DatafeedController[] = [],
 ): boolean {
-  const extending = (c: DatafeedController) =>
-    parseAtisSectors(c.text_atis).extending.length > 0;
   return (
-    controllers.some((c) => !ownsAirspace(c.facility) && extending(c)) ||
-    atis.some(extending)
+    atis.length > 0 ||
+    controllers.some(
+      (c) =>
+        isAirportPosition(c) ||
+        (!ownsAirspace(c.facility) &&
+          parseAtisSectors(c.text_atis).extending.length > 0),
+    )
   );
+}
+
+/**
+ * 标牌上的扇区名：呼号去掉最后那段席位后缀，下划线换空格。`ZGZU_W_CTR` → `ZGZU W`，
+ * `ZBPE_CTR` → `ZBPE`，`PRC_FSS` → `PRC`。没有后缀的原样（大写）。
+ */
+export function sectorName(callsign: string): string {
+  const parts = callsign
+    .toUpperCase()
+    .trim()
+    .replace(/_+/g, "_")
+    .split("_")
+    .filter(Boolean);
+  if (parts.length >= 2) parts.pop();
+  return parts.join(" ");
+}
+
+/** 边界 id 的情报区那一段：`RJTG-T30` → `RJTG`。 */
+function firIdOf(shape: Feature): string {
+  const p = shape.properties ?? {};
+  return String(p.ID ?? p.id ?? "").split("-")[0] ?? "";
 }
 
 // ---------------------------------------------------------------- 几何小件
@@ -381,30 +410,31 @@ export function rangeCircle(lat: number, lon: number, nm: number): Position[] {
   return ring;
 }
 
-function parseCoord(value: string): number | null {
-  const n = Number(value);
-  return Number.isFinite(n) && n !== 0 ? n : null;
-}
-
 // ---------------------------------------------------------------- 合起来
 
 export type AreaKind = "fir" | "tracon" | "ring";
+
+/** 标注的种类：标牌（`fir` / `tracon`），和区域标牌底下那行情报区代号（`firName`）。 */
+export type LabelKind = "fir" | "tracon" | "firName";
 
 export interface Coverage {
   /** 范围：`kind` 是 `fir` / `tracon` / `ring`，另带 `callsign`、`frequency`、`facility`。 */
   areas: FeatureCollection;
   /**
-   * 范围的标注点，`label` 是「呼号 频率」。`kind` 是它标的那块：`fir` 标在外接框中心，
-   * `tracon` 标在最北的顶点，样式把它挂到那个顶点上方。
+   * 范围的标注点，`kind` 见 `LabelKind`。`fir` 标在外接框中心，`label` 是扇区名；
+   * `firName` 落在同一个点上，`label` 是情报区代号，样式把它挂到标牌下面；`tracon`
+   * 标在最北的顶点，`label` 是「扇区 APP」，样式把它挂到那个顶点上方。
    */
   labels: FeatureCollection;
-  /** 仍然画成点的席位：场面席位，外加对不上任何范围的。 */
+  /** 仍然画成点的席位：对不上任何范围的（多半是没有进近多边形的进近）。 */
   points: DatafeedController[];
   /**
-   * 场面席位 Extending 出去的那些点，已经是要素：`callsign` 是扩出去的呼号
-   * （`ZSSS_TWR`），`frequency`、`facility` 跟原席位。
+   * 进近 Extending 出去的那些点，已经是要素：`callsign` 是扩出去的呼号
+   * （`ZSSS_APP`），`frequency`、`facility` 跟原席位。场面席位和 ATIS 的进 `tags`。
    */
   extended: FeatureCollection;
+  /** 机场标牌，`lib/atcTags.ts` 的 `buildAtcTags`。 */
+  tags: FeatureCollection;
 }
 
 /**
@@ -438,8 +468,8 @@ export function coverageKey(
  * 或画圈，不会消失。`airportAt` 同理，查不到坐标就不出 Extending 的标牌。
  *
  * `atis` 是 datafeed 的 `atis` 数组。**认 ATIS 看它来自哪个数组，不看 facility**
- * （一条 ATIS 连接的 facility 不一定是 7），所以单独传进来，出来一律记成 7，画成
- * 琥珀色的点，不画范围也不画圈 —— 和 can-radar 的 `groupStations` 一样。
+ * （一条 ATIS 连接的 facility 不一定是 7），所以单独传进来，一律记成 7，点亮机场
+ * 标牌的 A 格，不画范围也不画圈 —— 和 can-radar 的 `groupStations` 一样。
  */
 export function buildCoverage(
   controllers: DatafeedController[],
@@ -452,16 +482,20 @@ export function buildCoverage(
   const labels: Feature[] = [];
   const points: DatafeedController[] = [];
   const extended: Feature[] = [];
+  /** 进机场标牌的：场面席位、ATIS，和它们 Extending 出去的要素。 */
+  const local: DatafeedController[] = [];
+  const localExtended: Feature[] = [];
   const online = new Set(controllers.map((c) => c.callsign.toUpperCase()));
   const everyone = [...controllers, ...atis];
 
   /** Extending 出去的标牌，落在扩到的那个机场上（can-radar 的 `addExtended`）。 */
   const addExtended = (c: DatafeedController) => {
+    const into = isAirportPosition(c) ? localExtended : extended;
     for (const field of extendingFieldsFor(c)) {
       if (fieldHasSamePosition(field, c, everyone)) continue;
       const at = airportAt(field);
       if (!at) continue;
-      extended.push({
+      into.push({
         type: "Feature",
         properties: {
           callsign: extendedCallsign(c.callsign, field),
@@ -489,20 +523,32 @@ export function buildCoverage(
   const label = (
     c: DatafeedController,
     at: Position | null,
-    kind: AreaKind,
-    callsign = c.callsign,
+    kind: LabelKind,
+    text: string,
   ) => {
     if (!at) return;
     labels.push({
       type: "Feature",
       properties: {
-        label: `${callsign} ${c.frequency}`,
+        label: text,
         station: c.callsign,
         facility: c.facility,
         kind,
       },
       geometry: { type: "Point", coordinates: at },
     });
+  };
+  /** 区域标牌，底下再写一行情报区代号（和标牌同字时不写，免得一个 `ZMUB` 写两遍）。 */
+  const firLabel = (
+    c: DatafeedController,
+    shape: Feature,
+    callsign: string,
+  ) => {
+    const at = boundsCenter(shape);
+    const text = sectorName(callsign);
+    label(c, at, "fir", text);
+    const fir = firIdOf(shape);
+    if (fir && fir !== text) label(c, at, "firName", fir);
   };
 
   for (const c of controllers) {
@@ -513,7 +559,7 @@ export function buildCoverage(
       if (shapes.length) {
         drawn = true;
         for (const shape of shapes) area(c, shape, "fir");
-        label(c, boundsCenter(shapes[0]), "fir");
+        firLabel(c, shapes[0], c.callsign);
         // Extending 出去的那几块各标一个「扩出去的呼号」，除非那个呼号本人在线，
         // 或者它就是自己那块（can-radar 的 `syncSectorTags`）。
         if (allowsExtending(c)) {
@@ -527,7 +573,7 @@ export function buildCoverage(
               boundaries,
             );
             if (!shape || shape === shapes[0]) continue;
-            label(c, boundsCenter(shape), "fir", callsign);
+            firLabel(c, shape, callsign);
           }
         }
       }
@@ -541,7 +587,14 @@ export function buildCoverage(
         for (const shape of shapes) area(c, shape, "tracon");
         // 场面席位的标牌留在机场上：Extending 到一个有进近多边形的场时，can-radar
         // 同样画那块多边形，但塔台的标牌不挪过去。
-        if (!drawn && !airport) label(c, northernmost(shapes), "tracon");
+        if (!drawn && !airport) {
+          label(
+            c,
+            northernmost(shapes),
+            "tracon",
+            `${sectorName(c.callsign)} APP`,
+          );
+        }
         drawn = true;
       }
     }
@@ -549,16 +602,20 @@ export function buildCoverage(
     // 场面席位和进近的 Extending 标牌。区域 / FSS 走上面边界那条，不在这里。
     if (!ownsAirspace(c.facility)) addExtended(c);
 
-    if (drawn && !airport) continue;
+    if (airport) {
+      local.push(c);
+      continue;
+    }
+    if (drawn) continue;
     points.push(c);
 
-    // 圈是替身：场面席位不画（它们管的就是这个场），区域 / FSS 对不上边界时也不画
-    // （can-radar 里它们根本不进画圈那一段）。
-    if (isLocalPosition(c.facility) || ownsAirspace(c.facility)) continue;
+    // 圈是替身：场面席位上面已经走了，区域 / FSS 对不上边界时也不画（can-radar 里
+    // 它们根本不进画圈那一段）。
+    if (ownsAirspace(c.facility)) continue;
     const nm = Math.min(c.visual_range ?? 0, MAX_RANGE_NM);
-    const lat = parseCoord(c.latitude);
-    const lon = parseCoord(c.longitude);
-    if (nm <= 0 || lat == null || lon == null) continue;
+    const at = controllerCoord(c);
+    if (nm <= 0 || !at) continue;
+    const [lon, lat] = at;
     area(
       c,
       {
@@ -572,7 +629,7 @@ export function buildCoverage(
 
   for (const a of atis) {
     const station = { ...a, facility: 7 };
-    points.push(station);
+    local.push(station);
     addExtended(station);
   }
 
@@ -581,5 +638,6 @@ export function buildCoverage(
     labels: { type: "FeatureCollection", features: labels },
     points,
     extended: { type: "FeatureCollection", features: extended },
+    tags: buildAtcTags(local, localExtended, airportAt),
   };
 }

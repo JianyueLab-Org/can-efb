@@ -16,6 +16,7 @@ import {
   graticule,
   gridLabel,
   ICON,
+  OWN_WEDGE_ICON,
   ramp,
   rampCase,
   themedProperties,
@@ -25,10 +26,17 @@ import {
   type Theme,
 } from "@/lib/chartStyle";
 import {
+  AIRCRAFT_SHAPE,
   HOLD_ARROW,
   holdArrowImage,
+  OWN_WEDGE,
+  sdfPolygonImage,
   registeredImageIds,
 } from "@/lib/chartIcons";
+import { AIRSPACE, atcBoxImage, ATC_STATION_LAYERS } from "@/lib/chartStyle";
+import { parseTagImageId, tagImageId } from "@/lib/atcTags";
+import { contrast, luminance, rgbOf } from "@/lib/contrast";
+import { altitudeRamp } from "@/lib/traffic";
 
 /** 计划点亮的航段键（`onRouteOf`）：`ON` 在计划上，`OFF` 不在。 */
 const ON = "W1|AAAAA|BBBBB";
@@ -626,5 +634,227 @@ describe("等待箭头", () => {
     expect(l.layout?.["text-rotate"]).toBeUndefined();
     expect(l.layout?.["text-rotation-alignment"]).toBeUndefined();
     expect(l.minzoom).toBe(ZOOM.holdCourses);
+  });
+});
+
+/** 距离场画法本身：一个正方形，里面 > 0.75、边上 0.75、外面每 CSS 像素少 1/8。 */
+describe("sdfPolygonImage", () => {
+  const img = sdfPolygonImage({
+    width: 20,
+    height: 20,
+    pixelRatio: 2,
+    polygon: [
+      [4, 4],
+      [16, 4],
+      [16, 16],
+      [4, 16],
+    ],
+  });
+  const alpha = (x: number, y: number) =>
+    img.data[(y * img.width + x) * 4 + 3] / 255;
+
+  test("尺寸照给的", () => {
+    expect(img.width).toBe(20);
+    expect(img.height).toBe(20);
+    expect(img.data.length).toBe(20 * 20 * 4);
+  });
+
+  test("里面、边上、外面", () => {
+    // 中心离边 6 图片像素 = 3 CSS：0.75 + 3/8，钳到 1。
+    expect(alpha(10, 10)).toBeCloseTo(1, 2);
+    // 像素中心 (16.5, 10.5) 在边外 0.5 图片像素 = 0.25 CSS。
+    expect(alpha(16, 10)).toBeCloseTo(0.75 - 0.25 / 8, 2);
+    // (19.5, 10.5) 在边外 3.5 图片像素 = 1.75 CSS。
+    expect(alpha(19, 10)).toBeCloseTo(0.75 - 1.75 / 8, 2);
+    expect(alpha(15, 10)).toBeGreaterThan(0.75);
+  });
+});
+
+describe("飞机和自己的航向楔", () => {
+  const css = (px: number) => px / AIRCRAFT_SHAPE.pixelRatio;
+  const xs = AIRCRAFT_SHAPE.polygon.map(([x]) => x);
+  const ys = AIRCRAFT_SHAPE.polygon.map(([, y]) => y);
+
+  test("飞机在画布里四周留够描边，1 倍时长 26–30 CSS 像素", () => {
+    const { width, height } = AIRCRAFT_SHAPE;
+    expect(css(Math.min(...xs))).toBeGreaterThanOrEqual(3);
+    expect(css(Math.min(...ys))).toBeGreaterThanOrEqual(3);
+    expect(css(width - Math.max(...xs))).toBeGreaterThanOrEqual(3);
+    expect(css(height - Math.max(...ys))).toBeGreaterThanOrEqual(3);
+    const length = css(Math.max(...ys) - Math.min(...ys));
+    expect(length).toBeGreaterThanOrEqual(26);
+    expect(length).toBeLessThanOrEqual(30);
+    // 机头朝上：最高的点在中线上。
+    const nose = AIRCRAFT_SHAPE.polygon.find(([, y]) => y === Math.min(...ys));
+    expect(nose?.[0]).toBe(width / 2);
+  });
+
+  test("航向楔窄头在底部正中，往上变宽", () => {
+    const { width, height, polygon } = OWN_WEDGE;
+    const bottom = Math.max(...polygon.map(([, y]) => y));
+    const top = Math.min(...polygon.map(([, y]) => y));
+    const atBottom = polygon.filter(([, y]) => y === bottom);
+    expect(atBottom).toHaveLength(1);
+    expect(atBottom[0][0]).toBe(width / 2);
+    const topXs = polygon.filter(([, y]) => y === top).map(([x]) => x);
+    expect(Math.max(...topXs) - Math.min(...topXs)).toBeGreaterThan(0);
+    expect(height - bottom).toBeLessThanOrEqual(8);
+  });
+
+  test("机组和自己都带描边", () => {
+    for (const id of ["traffic", "own"]) {
+      const l = layer(id);
+      expect(l.paint?.["icon-halo-color"]).toBe(COLORS.light.halo);
+      expect(l.paint?.["icon-halo-width"]).toBeGreaterThan(1);
+    }
+  });
+
+  test("航向楔在 own 下面，地面上不画", () => {
+    const ids = layersOf("light").map((l) => l.id);
+    expect(ids.indexOf("own-wedge")).toBeGreaterThan(-1);
+    expect(ids.indexOf("own-wedge")).toBeLessThan(ids.indexOf("own"));
+    const l = layer("own-wedge");
+    expect(l.layout?.["icon-image"]).toBe(OWN_WEDGE_ICON);
+    const f = featureFilter(l.filter as never, "own-wedge");
+    const hit = (onGround: number) =>
+      f.filter(
+        { zoom: 8 } as never,
+        {
+          type: 1,
+          properties: { onGround },
+          geometry: [],
+        } as never,
+      );
+    expect(hit(0)).toBe(true);
+    expect(hit(1)).toBe(false);
+  });
+
+  test("自己的标注避开航向楔：朝南时挂在上面，其余在下面", () => {
+    const l = layer("own");
+    const ev = (key: string, heading: number) => {
+      const parsed = createExpression(l.layout?.[key], `layers.own.${key}`);
+      if (parsed.result !== "success") throw new Error(`${key} 不合法`);
+      return parsed.value.evaluate({ zoom: 8 }, {
+        type: 1,
+        properties: { heading },
+      } as never);
+    };
+    for (const h of [0, 90, 134, 226, 359]) {
+      expect(ev("text-anchor", h)).toBe("top");
+    }
+    for (const h of [136, 180, 224]) {
+      expect(ev("text-anchor", h)).toBe("bottom");
+    }
+    expect((ev("text-offset", 180) as number[])[1]).toBeLessThan(0);
+    expect((ev("text-offset", 0) as number[])[1]).toBeGreaterThan(0);
+  });
+
+  test.each(["light", "dark"] as const)(
+    "%s 机组标注的字每一档对光晕都够 4.5:1",
+    (theme) => {
+      const l = layer("traffic-labels", theme);
+      const parsed = createExpression(
+        l.paint?.["text-color"],
+        "layers.traffic-labels.text-color",
+      );
+      if (parsed.result !== "success") throw new Error("text-color 不合法");
+      altitudeRamp(theme).forEach((_, band) => {
+        const hex = parsed.value.evaluate({ zoom: 8 }, {
+          type: 1,
+          properties: { band },
+        } as never);
+        const text = luminance(rgbOf(String(hex))!);
+        const halo = luminance(rgbOf(COLORS[theme].halo)!);
+        expect(contrast(text, halo)).toBeGreaterThanOrEqual(4.5);
+      });
+    },
+  );
+
+  test("机组标注按远近排先后，方位可换", () => {
+    const l = layer("traffic-labels");
+    expect(l.layout?.["symbol-sort-key"]).toEqual(["get", "near"]);
+    expect(l.layout?.["text-variable-anchor"]).toEqual([
+      "top",
+      "bottom",
+      "right",
+      "left",
+    ]);
+  });
+});
+
+describe("在线管制", () => {
+  test("点得中的管制图层都在样式里，机场标牌也在其中", () => {
+    const ids = new Set(layersOf("light").map((l) => l.id));
+    for (const id of ATC_STATION_LAYERS) expect(ids.has(id)).toBe(true);
+    expect(ATC_STATION_LAYERS).toContain("atc-tags");
+    // 情报区代号那一行不接点击：它和标牌是同一个点，标牌接。
+    expect(ATC_STATION_LAYERS as readonly string[]).not.toContain(
+      "atc-fir-names",
+    );
+  });
+
+  test.each(["light", "dark"] as const)(
+    "%s 机场标牌的图片名和 tagImageId 拼出来的一样",
+    (theme) => {
+      const l = layer("atc-tags", theme);
+      expect(l.source).toBe("atcTags");
+      const parsed = createExpression(
+        l.layout?.["icon-image"],
+        "layers.atc-tags.icon-image",
+      );
+      if (parsed.result !== "success") throw new Error("icon-image 不合法");
+      const id = parsed.value.evaluate({ zoom: 8 }, {
+        type: 1,
+        properties: { icao: "ZSSS", mask: "1011", station: "ZSSS_TWR" },
+      } as never);
+      expect(String(id)).toBe(tagImageId("ZSSS", "1011", theme));
+      expect(parseTagImageId(String(id))).toEqual({
+        icao: "ZSSS",
+        mask: "1011",
+        theme,
+      });
+    },
+  );
+
+  test("情报区代号和标牌分两层，标牌套框、不写频率", () => {
+    const kind = (id: string, k: string) =>
+      shows(id, 8, { kind: k, label: "X", station: "X_CTR" });
+    expect(kind("atc-fir-names", "firName")).toBe(true);
+    expect(kind("atc-fir-names", "fir")).toBe(false);
+    expect(kind("atc-area-labels", "fir")).toBe(true);
+    expect(kind("atc-area-labels", "tracon")).toBe(true);
+    expect(kind("atc-area-labels", "firName")).toBe(false);
+    const box = layer("atc-area-labels").layout;
+    expect(box?.["icon-image"]).toBe(atcBoxImage("light"));
+    expect(atcBoxImage("dark")).not.toBe(atcBoxImage("light"));
+    const dark = themedProperties("dark").find(
+      (p) => p.layer === "atc-area-labels" && p.name === "icon-image",
+    );
+    expect(dark?.value).toBe(atcBoxImage("dark"));
+    expect(box?.["icon-text-fit"]).toBe("both");
+    expect(layer("atc-labels").layout?.["text-field"]).toEqual([
+      "get",
+      "callsign",
+    ]);
+  });
+
+  test("情报区代号挂在区域标牌下沿之外，不和框抢位置", () => {
+    const box = layer("atc-area-labels").layout!;
+    const name = layer("atc-fir-names").layout!;
+    expect(name["text-anchor"]).toBe("top");
+    const size = box["text-size"] as number;
+    const [, , padBottom] = box["icon-text-fit-padding"] as number[];
+    const boxBottom = size / 2 + padBottom;
+    const nameTop =
+      (name["text-offset"] as number[])[1] * (name["text-size"] as number);
+    // 两者的碰撞框各自外扩一点：留得太紧，名字整行被避让掉。
+    expect(nameTop - boxBottom).toBeGreaterThanOrEqual(6);
+  });
+
+  test("进近涂得比区域明显", () => {
+    expect(AIRSPACE.atcTraconFillOpacity).toBeGreaterThanOrEqual(0.25);
+    expect(AIRSPACE.atcAreaFillOpacity).toBeLessThan(
+      AIRSPACE.atcTraconFillOpacity,
+    );
   });
 });

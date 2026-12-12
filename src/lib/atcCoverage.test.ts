@@ -5,6 +5,7 @@ import {
   indexBoundaries,
   indexTracons,
   MAX_RANGE_NM,
+  sectorName,
   wantsAirportCoords,
   wantsTracons,
   coverageKey,
@@ -119,6 +120,30 @@ function station(
 const kinds = (fc: FeatureCollection) =>
   fc.features.map((f) => `${f.properties?.kind}:${f.properties?.callsign}`);
 
+const texts = (fc: FeatureCollection) =>
+  fc.features.map((f) => `${f.properties?.kind}:${f.properties?.label}`);
+
+const tagsOf = (fc: FeatureCollection) =>
+  fc.features.map((f) => [
+    f.properties?.icao,
+    f.properties?.mask,
+    f.properties?.station,
+  ]);
+
+describe("sectorName", () => {
+  test("去掉席位后缀，下划线换空格", () => {
+    expect(sectorName("ZBPE_CTR")).toBe("ZBPE");
+    expect(sectorName("ZGZU_W_CTR")).toBe("ZGZU W");
+    expect(sectorName("PRC_FSS")).toBe("PRC");
+    expect(sectorName("RJTG__T30_CTR")).toBe("RJTG T30");
+  });
+
+  test("没有后缀的原样", () => {
+    expect(sectorName("ZBPE")).toBe("ZBPE");
+    expect(sectorName("zbpe_ctr")).toBe("ZBPE");
+  });
+});
+
 describe("buildCoverage — 区域", () => {
   test("呼号按前缀表对上边界", () => {
     const { areas, points } = buildCoverage(
@@ -171,9 +196,7 @@ describe("buildCoverage — 区域", () => {
     );
     // ZGGG_CTR 在表里没有前缀 → 扩不出去；换一个表里有的。
     expect(areas.features).toHaveLength(1);
-    expect(labels.features.map((f) => f.properties?.label)).toEqual([
-      "ZSHA_CTR 125.950",
-    ]);
+    expect(texts(labels)).toEqual(["fir:ZSHA"]);
 
     const extended = buildCoverage(
       [station("ZSHA_CTR", 6, { text_atis: ["Extending - ZGZU"] })],
@@ -181,10 +204,7 @@ describe("buildCoverage — 区域", () => {
       null,
     );
     expect(extended.areas.features).toHaveLength(2);
-    expect(extended.labels.features.map((f) => f.properties?.label)).toEqual([
-      "ZSHA_CTR 125.950",
-      "ZGZU_CTR 125.950",
-    ]);
+    expect(texts(extended.labels)).toEqual(["fir:ZSHA", "fir:ZGZU"]);
   });
 
   test("扩出去的那个呼号本人在线时，不再替他标", () => {
@@ -196,10 +216,31 @@ describe("buildCoverage — 区域", () => {
       boundaries,
       null,
     );
-    expect(labels.features.map((f) => f.properties?.label)).toEqual([
-      "ZSHA_CTR 125.950",
-      "ZGZU_CTR 124.100",
+    expect(texts(labels)).toEqual(["fir:ZSHA", "fir:ZGZU"]);
+    expect(labels.features.map((f) => f.properties?.station)).toEqual([
+      "ZSHA_CTR",
+      "ZGZU_CTR",
     ]);
+  });
+
+  test("情报区代号另写一行，和标牌里的字一样时不写", () => {
+    const sector = buildCoverage(
+      [station("RJTG_T30_CTR", 6)],
+      boundaries,
+      null,
+    );
+    expect(texts(sector.labels)).toEqual(["fir:RJTG T30", "firName:RJTG"]);
+    // 两条落在同一个点上，样式把代号挂到标牌下面。
+    expect(sector.labels.features[1].geometry).toEqual(
+      sector.labels.features[0].geometry,
+    );
+    expect(sector.labels.features[1].properties?.station).toBe("RJTG_T30_CTR");
+
+    const uir = buildCoverage([station("PRC_FSS", 1)], boundaries, null);
+    expect(texts(uir.labels)).toEqual(["fir:PRC", "firName:ZSHA"]);
+
+    const whole = buildCoverage([station("ZSHA_CTR", 6)], boundaries, null);
+    expect(texts(whole.labels)).toEqual(["fir:ZSHA"]);
   });
 
   test("FSS 不扩", () => {
@@ -263,6 +304,15 @@ describe("buildCoverage — 进近", () => {
     expect(whole.points).toEqual([]);
   });
 
+  test("标牌写扇区加 APP，不写频率", () => {
+    expect(
+      texts(buildCoverage([station("ZBAA_APP", 5)], null, tracons).labels),
+    ).toEqual(["tracon:ZBAA APP"]);
+    expect(
+      texts(buildCoverage([station("ZBAA_S_APP", 5)], null, tracons).labels),
+    ).toEqual(["tracon:ZBAA S APP"]);
+  });
+
   test("标在最北的顶点（同纬度取先遇到的那个）", () => {
     const { labels } = buildCoverage([station("ZBAA_APP", 5)], null, tracons);
     expect(labels.features[0].geometry).toEqual({
@@ -295,8 +345,8 @@ describe("buildCoverage — 进近", () => {
 });
 
 describe("buildCoverage — 场面席位", () => {
-  test("放行 / 地面 / 塔台画点，不画圈", () => {
-    const { areas, points } = buildCoverage(
+  test("放行 / 地面 / 塔台并成一个机场标牌，不画点也不画圈", () => {
+    const { areas, points, tags } = buildCoverage(
       [
         station("ZSSS_DEL", 2, { visual_range: 20 }),
         station("ZSSS_GND", 3, { visual_range: 20 }),
@@ -306,7 +356,13 @@ describe("buildCoverage — 场面席位", () => {
       tracons,
     );
     expect(areas.features).toEqual([]);
-    expect(points).toHaveLength(3);
+    expect(points).toEqual([]);
+    expect(tagsOf(tags)).toEqual([["ZSSS", "1110", "ZSSS_TWR"]]);
+  });
+
+  test("只有区域的场没有标牌", () => {
+    const { tags } = buildCoverage([station("ZSHA_CTR", 6)], boundaries, null);
+    expect(tags.features).toEqual([]);
   });
 });
 
@@ -341,61 +397,71 @@ describe("buildCoverage — 场面席位的 Extending", () => {
     buildCoverage(list, boundaries, null, airportAt).extended.features.map(
       (f) => [f.properties?.callsign, f.geometry],
     );
+  const fieldTags = (list: DatafeedController[]) =>
+    tagsOf(buildCoverage(list, boundaries, null, airportAt).tags);
 
-  test("塔台扩到别的场：在那个场再标一个同席位呼号", () => {
-    expect(
-      extendedOf([station("ZSPD_TWR", 4, { text_atis: ["Extending - ZSSS"] })]),
-    ).toEqual([
-      ["ZSSS_TWR", { type: "Point", coordinates: [121.336, 31.198] }],
-    ]);
-  });
-
-  test("原席位照旧画点", () => {
-    const { points } = buildCoverage(
+  test("塔台扩到别的场：那个场的标牌点亮同一格，落在机场上", () => {
+    const { tags, extended, points } = buildCoverage(
       [station("ZSPD_TWR", 4, { text_atis: ["Extending - ZSSS"] })],
       boundaries,
       null,
       airportAt,
     );
-    expect(points.map((c) => c.callsign)).toEqual(["ZSPD_TWR"]);
+    expect(tagsOf(tags)).toEqual([
+      ["ZSPD", "0010", "ZSPD_TWR"],
+      ["ZSSS", "0010", "ZSPD_TWR"],
+    ]);
+    expect(tags.features[1].geometry).toEqual({
+      type: "Point",
+      coordinates: [121.336, 31.198],
+    });
+    // 场面席位的 Extending 进标牌，不再另画点。
+    expect(extended.features).toEqual([]);
+    expect(points).toEqual([]);
   });
 
-  test("那个场已经有人登着同一个席位，不标", () => {
+  test("那个场已经有人登着同一个席位，不替他标", () => {
     expect(
-      extendedOf([
+      fieldTags([
         station("ZSPD_TWR", 4, { text_atis: ["Extending - ZSSS"] }),
         station("ZSSS_TWR", 4),
       ]),
-    ).toEqual([]);
+    ).toEqual([
+      ["ZSPD", "0010", "ZSPD_TWR"],
+      ["ZSSS", "0010", "ZSSS_TWR"],
+    ]);
   });
 
   test("另一个席位在线不算：ZSSS_GND 挡不住 ZSSS_TWR", () => {
     expect(
-      extendedOf([
+      fieldTags([
         station("ZSPD_TWR", 4, { text_atis: ["Extending - ZSSS"] }),
         station("ZSSS_GND", 3),
-      ]).map(([callsign]) => callsign),
-    ).toEqual(["ZSSS_TWR"]);
+      ]),
+    ).toEqual([
+      ["ZSPD", "0010", "ZSPD_TWR"],
+      ["ZSSS", "0110", "ZSPD_TWR"],
+    ]);
   });
 
   test("自己那一场、重复的、查不到坐标的都跳过", () => {
     expect(
-      extendedOf([
+      fieldTags([
         station("ZSPD_TWR", 4, {
           text_atis: ["Extending - ZSPD, ZSSS ZSSS", "Extending - ZXXX"],
         }),
-      ]).map(([callsign]) => callsign),
-    ).toEqual(["ZSSS_TWR"]);
+      ]).map(([icao]) => icao),
+    ).toEqual(["ZSPD", "ZSSS"]);
   });
 
   test("三字码按机场表落到 ICAO，标牌写 ICAO（和 can-radar 一样）", () => {
     useAirportCodes({ version: "test", real: { MEM: "KMEM" }, pseudo: {} });
     try {
       expect(
-        extendedOf([
+        fieldTags([
           station("ZSPD_TWR", 4, { text_atis: ["Extending - MEM"] }),
-        ]).map(([callsign]) => callsign),
-      ).toEqual(["KMEM_TWR"]);
+        ]).map(([icao]) => icao),
+      ).toEqual(["ZSPD", "KMEM"]);
     } finally {
       useAirportCodes(null);
     }
@@ -403,15 +469,19 @@ describe("buildCoverage — 场面席位的 Extending", () => {
 
   test("按呼号后缀认：facility 标错的 _TWR 也扩", () => {
     expect(
-      extendedOf([
-        station("ZSPD_TWR", 5, { text_atis: ["Extending - ZSSS"] }),
-      ]).map(([callsign]) => callsign),
-    ).toEqual(["ZSSS_TWR"]);
+      fieldTags([station("ZSPD_TWR", 5, { text_atis: ["Extending - ZSSS"] })]),
+    ).toEqual([
+      ["ZSPD", "0010", "ZSPD_TWR"],
+      ["ZSSS", "0010", "ZSPD_TWR"],
+    ]);
   });
 
   test("区域不走这一条：它的 Extending 画边界", () => {
     expect(
       extendedOf([station("ZSHA_CTR", 6, { text_atis: ["Extending - ZSSS"] })]),
+    ).toEqual([]);
+    expect(
+      fieldTags([station("ZSHA_CTR", 6, { text_atis: ["Extending - ZSSS"] })]),
     ).toEqual([]);
   });
 
@@ -446,15 +516,21 @@ describe("buildCoverage — 场面席位的 Extending", () => {
   test("进近不认三字码的备用写法：SCT 不落到 KLAX", () => {
     useAirportCodes({ version: "test", real: {}, pseudo: { SCT: "KLAX" } });
     try {
-      const fields = (callsign: string, facility: number) =>
+      const coverage = (callsign: string, facility: number) =>
         buildCoverage(
           [station(callsign, facility, { text_atis: ["Extending - SCT"] })],
           null,
           null,
           (icao) => (icao === "KLAX" || icao === "SCT" ? [33.9, -118.4] : null),
-        ).extended.features.map((f) => f.properties?.callsign);
-      expect(fields("ZSPD_APP", 5)).toEqual(["SCT_APP"]);
-      expect(fields("ZSPD_TWR", 4)).toEqual(["KLAX_TWR"]);
+        );
+      expect(
+        coverage("ZSPD_APP", 5).extended.features.map(
+          (f) => f.properties?.callsign,
+        ),
+      ).toEqual(["SCT_APP"]);
+      expect(
+        coverage("ZSPD_TWR", 4).tags.features.map((f) => f.properties?.icao),
+      ).toEqual(["ZSPD", "KLAX"]);
     } finally {
       useAirportCodes(null);
     }
@@ -469,8 +545,8 @@ describe("buildCoverage — 场面席位的 Extending", () => {
     ).toEqual([]);
   });
 
-  test("扩到有进近多边形的场：多边形画，塔台的点和标牌留在机场", () => {
-    const { areas, labels, points, extended } = buildCoverage(
+  test("扩到有进近多边形的场：多边形画，塔台的标牌留在机场", () => {
+    const { areas, labels, points, extended, tags } = buildCoverage(
       [station("ZSPD_TWR", 4, { text_atis: ["Extending - ZBAA"] })],
       boundaries,
       tracons,
@@ -478,14 +554,17 @@ describe("buildCoverage — 场面席位的 Extending", () => {
     );
     expect(kinds(areas)).toEqual(["tracon:ZSPD_TWR"]);
     expect(labels.features).toEqual([]);
-    expect(points.map((c) => c.callsign)).toEqual(["ZSPD_TWR"]);
-    expect(extended.features.map((f) => f.properties?.callsign)).toEqual([
-      "ZBAA_TWR",
+    expect(points).toEqual([]);
+    expect(extended.features).toEqual([]);
+    expect(tags.features.map((f) => f.properties?.icao)).toEqual([
+      "ZSPD",
+      "ZBAA",
     ]);
   });
 
-  test("区域 / FSS 以外的席位写了 Extending 才取机场表", () => {
-    expect(wantsAirportCoords([station("ZSPD_TWR", 4)])).toBe(false);
+  test("有场面席位，或区域 / FSS 以外的席位写了 Extending，才取机场表", () => {
+    expect(wantsAirportCoords([station("ZSPD_TWR", 4)])).toBe(true);
+    expect(wantsAirportCoords([station("ZSPD_APP", 5)])).toBe(false);
     expect(
       wantsAirportCoords([
         station("ZSHA_CTR", 6, { text_atis: ["Extending - ZGZU"] }),
@@ -510,8 +589,8 @@ describe("buildCoverage — ATIS", () => {
   };
   const airportAt = (icao: string) => coords[icao] ?? null;
 
-  test("画成点，facility 一律记成 7，不画范围也不画圈", () => {
-    const { areas, points } = buildCoverage(
+  test("并进机场标牌点亮 A，不画点、范围、圈（facility 不论是几）", () => {
+    const { areas, points, tags } = buildCoverage(
       [],
       boundaries,
       tracons,
@@ -519,52 +598,54 @@ describe("buildCoverage — ATIS", () => {
       [station("ZBAA_ATIS", 4, { visual_range: 50 })],
     );
     expect(areas.features).toEqual([]);
-    expect(points.map((c) => [c.callsign, c.facility])).toEqual([
-      ["ZBAA_ATIS", 7],
-    ]);
+    expect(points).toEqual([]);
+    expect(tagsOf(tags)).toEqual([["ZBAA", "0001", "ZBAA_ATIS"]]);
   });
 
-  test("Extending 在那个场再标一个 ATIS", () => {
-    const { extended } = buildCoverage([], null, null, airportAt, [
+  test("Extending 在那个场的标牌上点亮 A", () => {
+    const { extended, tags } = buildCoverage([], null, null, airportAt, [
       station("ZSPD_ATIS", 7, { text_atis: ["Extending - ZSSS"] }),
     ]);
-    expect(
-      extended.features.map((f) => [
-        f.properties?.callsign,
-        f.properties?.facility,
-      ]),
-    ).toEqual([["ZSSS_ATIS", 7]]);
+    expect(extended.features).toEqual([]);
+    expect(tagsOf(tags)).toEqual([
+      ["ZSPD", "0001", "ZSPD_ATIS"],
+      ["ZSSS", "0001", "ZSPD_ATIS"],
+    ]);
   });
 
-  test("那个场自己的 ATIS 在线时不标", () => {
-    const { extended } = buildCoverage([], null, null, airportAt, [
+  test("那个场自己的 ATIS 在线时不替它标", () => {
+    const { tags } = buildCoverage([], null, null, airportAt, [
       station("ZSPD_ATIS", 7, { text_atis: ["Extending - ZSSS"] }),
       station("ZSSS_ATIS", 7),
     ]);
-    expect(extended.features).toEqual([]);
+    expect(tagsOf(tags)).toEqual([
+      ["ZSPD", "0001", "ZSPD_ATIS"],
+      ["ZSSS", "0001", "ZSSS_ATIS"],
+    ]);
   });
 
   test("塔台扩到的场有同后缀的席位才挡：ATIS 挡不住塔台", () => {
-    const { extended } = buildCoverage(
+    const { tags } = buildCoverage(
       [station("ZSPD_TWR", 4, { text_atis: ["Extending - ZSSS"] })],
       null,
       null,
       airportAt,
       [station("ZSSS_ATIS", 7)],
     );
-    expect(extended.features.map((f) => f.properties?.callsign)).toEqual([
-      "ZSSS_TWR",
+    expect(tagsOf(tags)).toEqual([
+      ["ZSPD", "0010", "ZSPD_TWR"],
+      ["ZSSS", "0011", "ZSPD_TWR"],
     ]);
   });
 
-  test("ATIS 写了 Extending 也要取机场表", () => {
+  test("有 ATIS 在线就取机场表", () => {
     expect(
       wantsAirportCoords(
         [],
         [station("ZSPD_ATIS", 7, { text_atis: ["Extending - ZSSS"] })],
       ),
     ).toBe(true);
-    expect(wantsAirportCoords([], [station("ZSPD_ATIS", 7)])).toBe(false);
+    expect(wantsAirportCoords([], [station("ZSPD_ATIS", 7)])).toBe(true);
   });
 });
 

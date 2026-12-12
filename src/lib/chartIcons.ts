@@ -17,6 +17,7 @@ import {
   AIRCRAFT_ICON,
   COLORS,
   HOLD_ARROW_ICON,
+  OWN_WEDGE_ICON,
   PATTERNS,
   SHIELDS,
   themedImage,
@@ -293,21 +294,60 @@ function hatch(color: string, spacing: number): ImageData | null {
   return ctx.getImageData(0, 0, tile, tile);
 }
 
-/** 飞机，机头朝上（航向 0）。SDF，所以画成白色实心。 */
-function aircraft(): ImageData | null {
-  const size = 22;
-  const ctx = canvas(size);
-  if (!ctx) return null;
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.moveTo(size / 2, 1);
-  ctx.lineTo(size - 3, size - 4);
-  ctx.lineTo(size / 2, size - 8);
-  ctx.lineTo(3, size - 4);
-  ctx.closePath();
-  ctx.fill();
-  return ctx.getImageData(0, 0, size, size);
+/** 左右对称的轮廓：给右半边（从机头往机尾），按中线 `cx` 镜像补出左半边。 */
+function mirrored(
+  cx: number,
+  right: readonly (readonly [number, number])[],
+): [number, number][] {
+  const left = [...right]
+    .reverse()
+    .filter(([x]) => x !== cx)
+    .map(([x, y]) => [2 * cx - x, y] as [number, number]);
+  return [...right.map(([x, y]) => [x, y] as [number, number]), ...left];
 }
+
+/**
+ * 飞机：客机俯视轮廓（机身、后掠机翼、平尾），机头朝上（航向 0）。按距离场画（见
+ * `HOLD_ARROW` 的说明），`sdf: true`，靠 `icon-color` 着色、`icon-halo-*` 描边。
+ *
+ * 尺寸以 CSS 像素算（`pixelRatio` 2）：1 倍时长 28、翼展 26，四周至少留 3 像素给描边。
+ * 第一版是 11 CSS 像素的实心三角标成 SDF，地图上只剩三四个像素的一团。
+ */
+export const AIRCRAFT_SHAPE = {
+  pixelRatio: 2,
+  width: 72,
+  height: 72,
+  /** 图片像素，y 向下。右半边从机头到机尾，左半边镜像。 */
+  polygon: mirrored(36, [
+    [36, 8],
+    [39, 12],
+    [40, 18],
+    [40, 27],
+    [62, 41],
+    [62, 45],
+    [40, 39],
+    [39, 54],
+    [49, 60],
+    [49, 63],
+    [37, 61],
+    [36, 64],
+  ]),
+} as const;
+
+/**
+ * 自己的航向楔：窄头在底部正中（`icon-anchor: bottom` 压在飞机上），往上张开，照
+ * 航向转。宽 14、长 70 CSS 像素，四周留 3 像素给描边。距离场，`sdf: true`。
+ */
+export const OWN_WEDGE = {
+  pixelRatio: 2,
+  width: 40,
+  height: 152,
+  polygon: [
+    [6, 6],
+    [34, 6],
+    [20, 146],
+  ] as [number, number][],
+} as const;
 
 /**
  * 等待航线的方向箭头：朝北的实心等腰三角形，压在线上，和线同色。
@@ -337,8 +377,8 @@ export const HOLD_ARROW = {
 function segmentDistance(
   px: number,
   py: number,
-  [ax, ay]: [number, number],
-  [bx, by]: [number, number],
+  [ax, ay]: readonly [number, number],
+  [bx, by]: readonly [number, number],
 ): number {
   const dx = bx - ax;
   const dy = by - ay;
@@ -349,20 +389,27 @@ function segmentDistance(
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
+type SdfImage = { width: number; height: number; data: Uint8ClampedArray };
+
 /**
- * 箭头的距离场，RGBA（白色，alpha 是距离）。纯函数，测试直接读它。
+ * 多边形的距离场，RGBA（白色，alpha 是距离）。纯函数，测试直接读它。
  *
  * alpha = 0.75 − d / 8，d 是像素中心到边的有符号距离（CSS 像素，里面为负）。
  */
-export function holdArrowImage(): {
+export function sdfPolygonImage({
+  width,
+  height,
+  pixelRatio,
+  polygon,
+}: {
   width: number;
   height: number;
-  data: Uint8ClampedArray;
-} {
-  const { size, polygon, pixelRatio } = HOLD_ARROW;
-  const data = new Uint8ClampedArray(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
+  pixelRatio: number;
+  polygon: readonly (readonly [number, number])[];
+}): SdfImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
       const px = x + 0.5;
       const py = y + 0.5;
       let inside = false;
@@ -379,12 +426,18 @@ export function holdArrowImage(): {
         d = Math.min(d, segmentDistance(px, py, polygon[i], polygon[j]));
       }
       const css = (inside ? -d : d) / pixelRatio;
-      const o = (y * size + x) * 4;
+      const o = (y * width + x) * 4;
       data[o] = data[o + 1] = data[o + 2] = 255;
       data[o + 3] = Math.round((0.75 - css / 8) * 255);
     }
   }
-  return { width: size, height: size, data };
+  return { width, height, data };
+}
+
+/** 等待箭头的距离场。 */
+export function holdArrowImage(): SdfImage {
+  const { size, polygon, pixelRatio } = HOLD_ARROW;
+  return sdfPolygonImage({ width: size, height: size, pixelRatio, polygon });
 }
 
 /** 注册 `allImageIds()` 里的每一张图。重复调用无害。 */
@@ -401,7 +454,14 @@ export function registerChartIcons(map: MapLibreMap): void {
     map.addImage(id, data, { pixelRatio: 2, ...options });
   };
 
-  add(AIRCRAFT_ICON, aircraft(), { sdf: true });
+  add(AIRCRAFT_ICON, sdfPolygonImage(AIRCRAFT_SHAPE), {
+    sdf: true,
+    pixelRatio: AIRCRAFT_SHAPE.pixelRatio,
+  });
+  add(OWN_WEDGE_ICON, sdfPolygonImage(OWN_WEDGE), {
+    sdf: true,
+    pixelRatio: OWN_WEDGE.pixelRatio,
+  });
   add(HOLD_ARROW_ICON, holdArrowImage(), {
     sdf: true,
     pixelRatio: HOLD_ARROW.pixelRatio,
@@ -449,7 +509,7 @@ export function registerChartIcons(map: MapLibreMap): void {
 
 /** 这个模块会注册的全部图片名（给测试对照 `allImageIds()`）。 */
 export function registeredImageIds(): string[] {
-  const out: string[] = [AIRCRAFT_ICON, HOLD_ARROW_ICON];
+  const out: string[] = [AIRCRAFT_ICON, HOLD_ARROW_ICON, OWN_WEDGE_ICON];
   for (const theme of ["light", "dark"] as Theme[]) {
     for (const key of Object.keys(SHAPES) as ThemedIcon[]) {
       out.push(themedImage(key, theme));

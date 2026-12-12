@@ -32,7 +32,9 @@ import type { Feature, FeatureCollection } from "geojson";
 import type { NavaidClass } from "@/lib/aip";
 import { GROUND_MIN_ZOOM } from "@/lib/ground";
 import { FACILITY_COLORS, facilityTextHex } from "@/lib/atc";
+import { tagImageExpression } from "@/lib/atcTags";
 import { altitudeRamp } from "@/lib/traffic";
+import { legibleHex } from "@/lib/contrast";
 import {
   WEATHER_MAX_ZOOM,
   WEATHER_SOURCE,
@@ -136,8 +138,8 @@ export const COLORS: Record<Theme, ColorRoles> = {
     danger: "#ad1457",
     fir: "#3aa468",
     mora: "#3d7a48",
-    own: "#b8860b",
-    ownTrack: "#b8860b",
+    own: "#c2187a",
+    ownTrack: "#c2187a",
     groundRunway: "#4a5761",
     groundTaxiway: "#9aa6ae",
     groundApron: "#d3d9dd",
@@ -177,8 +179,8 @@ export const COLORS: Record<Theme, ColorRoles> = {
     danger: "#f48fb1",
     fir: "#57b983",
     mora: "#6fbf7c",
-    own: "#ffd166",
-    ownTrack: "#ffd166",
+    own: "#ff5fb8",
+    ownTrack: "#ff5fb8",
     groundRunway: "#d0d7dc",
     groundTaxiway: "#7e8a93",
     groundApron: "#343b41",
@@ -433,6 +435,45 @@ export const SHIELD = {
   padding: [1, 2.5, 1, 2.5],
 } as const;
 
+/**
+ * 在线管制的标牌，照 Navigraph 在线图的样子：深蓝底白字。
+ *
+ * - 区域 / 进近的标牌是一个随字拉伸的圆角框（`atcBoxImage`，`icon-text-fit: both`），
+ *   `padding` 是字外留白，CSS px，上右下左。
+ * - 区域标牌底下那行情报区代号是大号绿字（`firName`、`firNameSize`）。
+ * - 机场标牌（`lib/atcTags.ts`）的底色按主题（`body`），格子没人时是 `unlit`。
+ *
+ * 图片都不在 `allImageIds` 里：`components/map/atcTagImage.ts` 在缺图 resolver 来要
+ * 时按名字现画。
+ */
+export const ATC_LABEL = {
+  padding: [4, 8, 4, 8],
+  text: "#ffffff",
+  body: { light: "#16324f", dark: "#13263b" },
+  border: { light: "#0b1f33", dark: "#3b5f86" },
+  unlit: "#3a3f45",
+  unlitText: "#8a9199",
+  firName: "#3aa57a",
+  firNameSize: 18,
+} as const;
+
+/** 区域 / 进近标牌的框，按主题各一张（颜色取 `ATC_LABEL` 的 body / border）。 */
+export function atcBoxImage(theme: Theme): string {
+  return `atc-box:${theme}`;
+}
+
+/**
+ * 点得中的管制图层：机场标牌、席位点、点的标注、范围的标注、范围本身。范围圈不在
+ * 里面 —— can-radar 的圈也不接点击，它只是"大概在这一带"。`RouteMap` 按这份认点击。
+ */
+export const ATC_STATION_LAYERS = [
+  "atc-tags",
+  "atc",
+  "atc-labels",
+  "atc-area-labels",
+  "atc-area-fill",
+] as const;
+
 // ---------------------------------------------------------------- 空域
 
 /**
@@ -447,8 +488,11 @@ export const AIRSPACE = {
   fillOpacity: { ctr: 0.05, app: 0.06, danger: 0.1, other: 0.05 },
   /** 有人上席的区域（实时那层），按席位色平涂。 */
   atcAreaFillOpacity: 0.08,
-  /** 进近多边形，比区域再淡一点（can-radar 0.07 对 0.1）。 */
-  atcTraconFillOpacity: 0.06,
+  /**
+   * 进近多边形，照 Navigraph 涂得明显：进近只盖一个终端区，涂深了也不会蒙住全图，
+   * 而一眼看出哪几个场的进近开着正是这一层要说的。
+   */
+  atcTraconFillOpacity: 0.28,
   hatch: {
     /** 图块边长（画布像素，必须是 2 的幂才能无缝平铺）。pixelRatio 2。 */
     tile: 16,
@@ -545,6 +589,9 @@ export type Pattern = (typeof PATTERNS)[number];
 /** 飞机，SDF，靠 `icon-color` 着色（高度色带、自己那架）。不分主题。 */
 export const AIRCRAFT_ICON = "aircraft";
 
+/** 自己的航向楔，SDF，窄头朝下，按航向转，`icon-color` 用自己的颜色。不分主题。 */
+export const OWN_WEDGE_ICON = "own-wedge";
+
 /**
  * 等待航线上的方向箭头，SDF，朝北画，颜色随所在的段（`icon-color`）。不用字形：本站
  * 只带 Noto Sans 的 0–511 两片，箭头字符不在里面，请求别的片只会 404。
@@ -571,7 +618,7 @@ export function themedImage(
 
 /** 样式里可能引用的全部图片名。`chartIcons.ts` 注册的必须正好是这些。 */
 export function allImageIds(): string[] {
-  const out: string[] = [AIRCRAFT_ICON, HOLD_ARROW_ICON];
+  const out: string[] = [AIRCRAFT_ICON, HOLD_ARROW_ICON, OWN_WEDGE_ICON];
   for (const theme of ["light", "dark"] as const) {
     for (const key of THEMED_ICONS) out.push(themedImage(key, theme));
     for (const key of PATTERNS) out.push(themedImage(key, theme));
@@ -714,6 +761,9 @@ export function facilityTextColor(background: string): unknown {
  */
 const isTraconLabel = ["==", ["get", "kind"], "tracon"];
 
+/** 区域标牌底下那行情报区代号（`lib/atcCoverage.ts` 的 `firName`），单独一层画。 */
+const isFirNameLabel = ["==", ["get", "kind"], "firName"];
+
 /**
  * 管制范围的颜色。区域一律用区域那个青色（can-radar 的 `AREA_COLORS.active`），
  * 不按 facility：`controllers` 里偶尔有 facility 7 的区域席位，按席位色会画成
@@ -733,6 +783,17 @@ const isRangeRing = ["==", ["get", "kind"], "ring"];
 /** 在线机组按高度档取色。**跟主题**：viridis 有深浅两条。 */
 export function altitudeBandColor(theme: Theme): unknown {
   const ramp = altitudeRamp(theme);
+  const cases: (string | number)[] = [];
+  ramp.forEach((color, band) => cases.push(band, color));
+  return ["match", ["get", "band"], ...cases, ramp[0]];
+}
+
+/**
+ * 在线机组标注的字色：高度档的颜色往黑或白挪到刚好对光晕 4.5:1（`legibleHex`），本来就
+ * 够的不动。图标照用 `altitudeBandColor`。
+ */
+export function altitudeBandTextColor(theme: Theme, halo: string): unknown {
+  const ramp = altitudeRamp(theme).map((color) => legibleHex(color, halo));
   const cases: (string | number)[] = [];
   ramp.forEach((color, band) => cases.push(band, color));
   return ["match", ["get", "band"], ...cases, ramp[0]];
@@ -901,6 +962,7 @@ export const SOURCE_IDS = [
   "oceanic",
   "atcAreas",
   "atcLabels",
+  "atcTags",
   "atc",
   "route",
   "route3d",
@@ -995,6 +1057,12 @@ export function buildStyle(
     OCEANIC_COLORS.NAT,
   ];
   const img = (key: ThemedIcon | Pattern | Shield) => themedImage(key, theme);
+  /** 自己的航向朝南（135°–225°，开区间），航向楔会盖住下方的标注。 */
+  const headingSouth = [
+    "all",
+    [">", ["get", "heading"], 135],
+    ["<", ["get", "heading"], 225],
+  ];
 
   const sources: Record<string, unknown> = {};
   for (const id of SOURCE_IDS) {
@@ -1630,7 +1698,7 @@ export function buildStyle(
       },
     },
     {
-      // 在线管制席位（场面席位和没对上边界的）。
+      // 在线管制席位里没并进机场标牌、也没对上任何范围的（多半是没有进近多边形的进近）。
       id: "atc",
       type: "circle",
       source: "atc",
@@ -2004,14 +2072,37 @@ export function buildStyle(
       paint: { "text-color": c.groundRunway, ...halo },
     },
     {
-      /* 有人上席的空域，一块标一次「呼号 频率」：区域标在边界外接框中心，进近标
-         在多边形最北的顶点（can-radar 的标牌位置，`lib/atcCoverage.ts`），挂在顶点
-         上方（`isTraconLabel`）。 */
+      /* 区域标牌底下那行情报区代号：大号绿字，挂在标牌下面。和标牌同一个点（见
+         `lib/atcCoverage.ts`），优先级比标牌低，挤的时候先让。 */
+      id: "atc-fir-names",
+      type: "symbol",
+      source: "atcLabels",
+      minzoom: ZOOM.atcAreaLabels,
+      filter: isFirNameLabel,
+      layout: {
+        "text-field": ["get", "label"],
+        "text-font": TEXT.font,
+        "text-size": ATC_LABEL.firNameSize,
+        "text-letter-spacing": 0.15,
+        "text-anchor": "top",
+        // 和标牌的框隔开：贴得太紧时两者的碰撞框相交，整行被避让掉。
+        "text-offset": [0, 1],
+      },
+      paint: { "text-color": ATC_LABEL.firName, ...halo },
+    },
+    {
+      /* 有人上席的空域，一块一个深蓝底白字的标牌：区域写扇区名，标在边界外接框中心；
+         进近写「扇区 APP」，标在多边形最北的顶点（can-radar 的标牌位置，
+         `lib/atcCoverage.ts`），挂在顶点上方（`isTraconLabel`），框的下沿也不压线。 */
       id: "atc-area-labels",
       type: "symbol",
       source: "atcLabels",
       minzoom: ZOOM.atcAreaLabels,
+      filter: ["!", isFirNameLabel],
       layout: {
+        "icon-image": atcBoxImage(theme),
+        "icon-text-fit": "both",
+        "icon-text-fit-padding": ATC_LABEL.padding,
         "text-field": ["get", "label"],
         "text-font": TEXT.font,
         "text-size": TEXT.atc,
@@ -2020,29 +2111,41 @@ export function buildStyle(
         "text-offset": [
           "case",
           isTraconLabel,
-          ["literal", [0, -0.3]],
+          ["literal", [0, -0.7]],
           ["literal", [0, 0]],
         ],
       },
-      paint: { "text-color": facilityTextColor(c.halo), ...halo },
+      paint: { "text-color": ATC_LABEL.text },
     },
     {
+      // 没进标牌也没对上范围的席位，写呼号。频率在详情卡里。
       id: "atc-labels",
       type: "symbol",
       source: "atc",
       layout: {
-        "text-field": [
-          "concat",
-          ["get", "callsign"],
-          "  ",
-          ["get", "frequency"],
-        ],
+        "text-field": ["get", "callsign"],
         "text-font": TEXT.font,
         "text-size": TEXT.atc,
         "text-offset": [0, 1.1],
         "text-anchor": "top",
       },
       paint: { "text-color": facilityTextColor(c.halo), ...halo },
+    },
+    {
+      /* 机场标牌（`lib/atcTags.ts`）：一个场一张，四格 D G T A。图片名按机场、四格和
+         主题拼（`tagImageExpression`），`atcTagImage.ts` 缺图时现画；切主题时这条属性
+         跟着换，新主题那一套随之现画。挂在机场上方，机场符号不被盖住。全画（两个场
+         挨得近时宁可叠着也不丢一个），但占位，下面的标注绕开它。 */
+      id: "atc-tags",
+      type: "symbol",
+      source: "atcTags",
+      layout: {
+        "icon-image": tagImageExpression(theme),
+        "icon-anchor": "bottom",
+        "icon-offset": [0, -6],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": false,
+      },
     },
     {
       /* 计划航线的沿线航路代号。在航路代号出现那一级，已在航路网上点亮的腿把标注交
@@ -2141,16 +2244,17 @@ export function buildStyle(
       source: "traffic",
       layout: {
         "icon-image": AIRCRAFT_ICON,
+        // 1 倍长 28 CSS 像素（`AIRCRAFT_SHAPE`）：在飞 18 / 22 / 27，地面约六成半。
         "icon-size": [
           "interpolate",
           ["linear"],
           ["zoom"],
           4,
-          ["case", ["==", ["get", "onGround"], 1], 0.52, 0.8],
+          ["case", ["==", ["get", "onGround"], 1], 0.42, 0.64],
           7,
-          ["case", ["==", ["get", "onGround"], 1], 0.68, 1.05],
+          ["case", ["==", ["get", "onGround"], 1], 0.52, 0.79],
           10,
-          ["case", ["==", ["get", "onGround"], 1], 0.88, 1.35],
+          ["case", ["==", ["get", "onGround"], 1], 0.62, 0.96],
         ],
         "icon-rotate": ["get", "heading"],
         "icon-rotation-alignment": "map",
@@ -2159,6 +2263,8 @@ export function buildStyle(
       paint: {
         "icon-color": altitudeBandColor(theme),
         "icon-opacity": ["case", ["==", ["get", "onGround"], 1], 0.45, 1],
+        "icon-halo-color": c.halo,
+        "icon-halo-width": 1.5,
       },
     },
     {
@@ -2171,10 +2277,12 @@ export function buildStyle(
         "text-field": ["concat", ["get", "callsign"], "  ", ["get", "level"]],
         "text-font": TEXT.font,
         "text-size": TEXT.traffic,
-        "text-offset": [0, 1.2],
-        "text-anchor": "top",
+        // 上下右左依次试，挤不下换一边；离自己近的先放（`near`，海里）。
+        "text-variable-anchor": ["top", "bottom", "right", "left"],
+        "text-radial-offset": 1.3,
+        "symbol-sort-key": ["get", "near"],
       },
-      paint: { "text-color": altitudeBandColor(theme), ...halo },
+      paint: { "text-color": altitudeBandTextColor(theme, c.halo), ...halo },
     },
 
     // ------------------------------------------------ 自己
@@ -2191,17 +2299,33 @@ export function buildStyle(
       },
     },
     {
-      /* 自己那架：最大、最亮、最上。每个锚点是 traffic 在飞那档的 1.35 倍。标注不参
-       * 与避让。 */
+      /* 自己的航向楔：窄头压在飞机上，朝航向张开。地面上不画（停着的航向没有意义）。 */
+      id: "own-wedge",
+      type: "symbol",
+      source: "own",
+      filter: ["!=", ["get", "onGround"], 1],
+      layout: {
+        "icon-image": OWN_WEDGE_ICON,
+        "icon-anchor": "bottom",
+        "icon-rotate": ["get", "heading"],
+        "icon-rotation-alignment": "map",
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+      paint: { "icon-color": c.own, "icon-opacity": 0.45 },
+    },
+    {
+      /* 自己那架：最大、最亮、最上，28 / 34 / 40 CSS 像素。标注压得住别人（allow
+       * overlap），但别人的标注会绕开它。 */
       id: "own",
       type: "symbol",
       source: "own",
       layout: {
         "icon-image": AIRCRAFT_ICON,
         "icon-size": ramp([
-          [4, 1.08],
-          [7, 1.42],
-          [10, 1.82],
+          [4, 1],
+          [7, 1.21],
+          [10, 1.43],
         ]),
         "icon-rotate": ["get", "heading"],
         "icon-rotation-alignment": "map",
@@ -2217,14 +2341,22 @@ export function buildStyle(
         ],
         "text-font": TEXT.font,
         "text-size": TEXT.own,
-        "text-offset": [0, 1.4],
-        "text-anchor": "top",
+        /* 航向楔顺着航向伸出去 70 像素：朝南（135°–225°）时它压在下方的标注上，那时
+         * 标注挂到飞机上方。 */
+        "text-offset": [
+          "case",
+          headingSouth,
+          ["literal", [0, -1.6]],
+          ["literal", [0, 1.4]],
+        ],
+        "text-anchor": ["case", headingSouth, "bottom", "top"],
         "text-line-height": 1.1,
         "text-allow-overlap": true,
-        "text-ignore-placement": true,
       },
       paint: {
         "icon-color": c.own,
+        "icon-halo-color": c.halo,
+        "icon-halo-width": 2,
         "text-color": c.own,
         "text-halo-color": c.halo,
         "text-halo-width": 1.6,

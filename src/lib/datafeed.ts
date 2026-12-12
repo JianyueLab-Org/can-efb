@@ -30,6 +30,8 @@
  */
 
 import type { Feature, FeatureCollection } from "geojson";
+import { distanceNm } from "@/lib/geo";
+import { isOnGround } from "@/lib/traffic";
 
 /** can-fsd 自己的 HTTP 监听（`:20350`）发布在这个域下。 */
 const FSD_ORIGIN = "https://data.ceruleanavi.net";
@@ -221,15 +223,26 @@ export function onlineAtis(feed: Datafeed | null): DatafeedController[] {
 // ---------------------------------------------------------------- 转成图层要素
 
 /**
- * 管制员的经纬度是**字符串**，这里是唯一需要为它写解析的地方。
+ * 管制员的经纬度是**字符串**，这里是唯一需要为它写解析的地方，回 `[lon, lat]`。
  *
- * 解不出来（空串、0、脏值）就丢掉这一条：datafeed 里管制员的坐标是他自己的视野
- * 中心，不是必填项 —— 一个落在几内亚湾 (0,0) 的席位比不画更糟，因为它看起来像
- * 真的。
+ * 解不出来（空串、脏值）或是 (0,0) 就回 null：datafeed 里管制员的坐标是他自己的
+ * 视野中心，不是必填项，没报时两个都是 0 —— 一个落在几内亚湾的席位比不画更糟，
+ * 因为它看起来像真的。只有一个是 0 的是赤道或本初子午线上的真坐标。
  */
+export function controllerCoord(
+  c: Pick<DatafeedController, "latitude" | "longitude">,
+): [number, number] | null {
+  const lat = parseCoord(c.latitude);
+  const lon = parseCoord(c.longitude);
+  if (lat == null || lon == null || (lat === 0 && lon === 0)) return null;
+  return [lon, lat];
+}
+
 function parseCoord(value: string): number | null {
+  // `Number("")` 是 0，空串要先挡掉。
+  if (value.trim() === "") return null;
   const n = Number(value);
-  return Number.isFinite(n) && n !== 0 ? n : null;
+  return Number.isFinite(n) ? n : null;
 }
 
 export function toControllerPoints(
@@ -237,9 +250,9 @@ export function toControllerPoints(
 ): FeatureCollection {
   const features: Feature[] = [];
   for (const c of list) {
-    const lat = parseCoord(c.latitude);
-    const lon = parseCoord(c.longitude);
-    if (lat == null || lon == null) continue;
+    const at = controllerCoord(c);
+    if (!at) continue;
+    const [lon, lat] = at;
     features.push({
       type: "Feature",
       properties: {
@@ -282,6 +295,8 @@ export function toTrafficPoints(
   bandOf: (altitude: number | null | undefined) => number,
   onGroundOf: (groundspeed: number | null | undefined) => boolean,
   levelOf: (altitude: number | null | undefined) => string,
+  // 自己的位置。给了就算每架到自己的大圆海里数（`near`），标注按它排先后。
+  ownAt?: { lat: number; lon: number } | null,
 ): FeatureCollection {
   const features: Feature[] = [];
   for (const p of feed?.pilots ?? []) {
@@ -303,6 +318,10 @@ export function toTrafficPoints(
         level: levelOf(p.altitude),
         // 倾斜视角的高度柱用（`lib/extrude.ts`）。取整到百英尺，理由同 toOwnPoint。
         altitude: Math.round((p.altitude ?? 0) / 100) * 100,
+        // 离自己多少海里；不知道自己在哪时全是 0（标注退回原来的先后）。
+        near: ownAt
+          ? distanceNm([ownAt.lat, ownAt.lon], [p.latitude!, p.longitude!])
+          : 0,
       },
       // 上面 `hasPosition` 已经确认过两个都是有限数，这里的 `!` 是给编译器
       // 的，不是一次赌博。
@@ -346,6 +365,8 @@ export function toOwnPoint(pilot: DatafeedPilot | null): FeatureCollection {
           // 的两个数字，缺了写 0 比让整个要素消失合理。
           altitude: Math.round((pilot.altitude ?? 0) / 100) * 100,
           groundspeed: Math.round(pilot.groundspeed ?? 0),
+          // 地面上不画航向楔。判法和机组那层同一个（`isOnGround`）。
+          onGround: isOnGround(pilot.groundspeed) ? 1 : 0,
         },
         geometry: {
           type: "Point",

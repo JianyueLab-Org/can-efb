@@ -302,32 +302,38 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 `groupStations` 里那一半地图专属的活（标牌锚点、重叠堆叠、把进近挪到它管的空域边
 界上）。
 
-### 管制范围照 can-radar 画（`lib/atcCoverage.ts`）
+### 管制范围：判据照 can-radar，画法本站自管（`lib/atcCoverage.ts`、`lib/atcTags.ts`）
 
-判据和 can-radar 的 `RadarMap.vue` 一致，改先改那边再同步。
+**谁管哪一片**的判据和 can-radar 的 `RadarMap.vue` 一致，改先改那边再同步。**画成什么样**
+（机场标牌、标牌框、情报区代号、填充深浅）是本站自己的，参照 Navigraph 在线图的样式，
+不跟 can-radar。
 
 | 席位                                     | 画法                                                           |
 | ---------------------------------------- | -------------------------------------------------------------- |
 | 区域 / FSS / controllers 里的 facility 7 | VATSpy 边界，呼号按 `lib/firTable.ts` 最长前缀对上；UIR 一对多 |
 | 进近                                     | SimAware 进近多边形，`ZBAA_S_APP` 先找 `ZBAA_S` 再找 `ZBAA`    |
 | 没有进近多边形的进近                     | 点 + 视野半径虚线圈，封顶 400 NM                               |
-| 放行 / 地面 / 塔台                       | 点                                                             |
+| 放行 / 地面 / 塔台 / ATIS                | 机场标牌，一个场一张                                           |
 | 对不上任何范围的                         | 点，不吞掉                                                     |
 
 - ATC info 的 `Covering sector - T30` 只画那几个扇区；`Extending - ZGZU` 按同一席位后缀再对一次，FSS 不扩（`lib/atisSectors.ts`）。
 - 一个 id 有陆上、洋区两块时，`_FSS` 取洋区，其余取陆上。
-- 标注「呼号 频率」：区域在第一块边界外接框中心，进近在多边形最北顶点，扩出去的那块标扩出去的呼号（本人在线时不标）。标注带 `kind`（`fir` / `tracon`）：进近的标注挂在顶点上方（`text-anchor: bottom`，上移 0.3 em），边界线从字下面走，不穿过字；区域的在点上居中。
-- 管制标注的字色是 `facilityTextHex`（`lib/atc.ts`）：席位色往黑（浅底）或白（深底）挪到刚好对光晕 4.5:1（`lib/contrast.ts` 的 `legibleHex`），本来就够的不动。点、线、面照用席位色。can-ios-kit 的 `MapPalette.facilityTextHex` 和 `CANMapLayers.atcLabels` 是同一份，改一边就改另一边。
-- 放行 / 地面 / 塔台 / 进近写了 `Extending - ZSSS`：在那个场再标一个同席位呼号的点（`ZSPD_TWR` → `ZSSS_TWR`，`ZSPD_APP` → `ZSSS_APP`），坐标取机场表；进近另外画那个场的进近多边形。三字码经 `lib/airportCodes.ts` 落到 ICAO，标牌写 ICAO；备用写法（`IsPseudo=1`）只给场面席位认。那个场已有人登着同一席位时不标。
-- ATIS（`feed.atis`，按数组认，不按 facility）画成琥珀色的点，不画范围不画圈；Extending 同上（`ZSPD_ATIS` → `ZSSS_ATIS`）。不算进管制按钮的角标数。
+- **机场标牌**（`lib/atcTags.ts`，图层 `atc-tags`）：上面一行机场符号加 ICAO，下面四格 D G T A，有人的格子涂席位色（`FACILITY_COLORS`，A 是 ATIS 的琥珀），没人的暗灰。坐标取机场表，查不到退回第一个席位自己的坐标。点标牌弹排得最高的那个席位：塔台 > 地面 > 放行 > ATIS。场面席位按呼号后缀或 facility 认，标错 facility 的 `_TWR` 也算。
+- 标牌的图不预先注册：图片名是 `atc-tag:ICAO:四格:主题`（`tagImageId`，样式用 `tagImageExpression` 拼同一个名字），`RouteMap` 的 `setMissingStyleImageResolver` 交给 `components/map/atcTagImage.ts` 现画（pixelRatio 2）。不用 `styleimagemissing`：MapLibre 6 的那个事件不回填当次请求，首次布局里标牌是空的。主题在名字里，切主题时 `applyStyle` 换掉 `icon-image`，新主题那一套随之现画。所以这些图不在 `allImageIds` 里。
+- **范围的标牌**是深蓝底白字的框（`ATC_BOX_IMAGE`，`icon-text-fit: both`），同样缺图时现画。区域写扇区名（`sectorName`：去掉席位后缀、下划线换空格，`ZGZU_W_CTR` → `ZGZU W`），标在第一块边界外接框中心；进近写「扇区 APP」（`ZSSS APP`、`ZBAA S APP`），标在多边形最北顶点、挂在顶点上方，框的下沿不压线。扩出去的那块写扩出去的扇区名（本人在线时不标）。标注带 `kind`（`fir` / `tracon` / `firName`）。
+- 区域标牌下面另写一行情报区代号（`kind: firName`，图层 `atc-fir-names`）：取那块边界 id 的情报区段（`RJTG-T30` → `RJTG`），大号绿字。和标牌里的字相同时不写（`ZMUB_CTR` 只写一个 `ZMUB`）。
+- 地图上不写频率，频率在详情卡里。剩下的点（`atc`）只写呼号，字色是 `facilityTextHex`（`lib/atc.ts`）：席位色往黑（浅底）或白（深底）挪到刚好对光晕 4.5:1（`lib/contrast.ts` 的 `legibleHex`）。can-ios-kit 的 `MapPalette.facilityTextHex` 是同一份，改一边就改另一边。
+- 进近多边形涂得明显（`AIRSPACE.atcTraconFillOpacity` 0.28），区域保持很淡（0.08）：区域覆盖整个情报区，涂深了全图蒙一层。
+- 放行 / 地面 / 塔台 / ATIS 写了 `Extending - ZSSS`：那个场的标牌点亮同一格（`ZSPD_TWR` → 虹桥的 T 亮）。进近写了 Extending：在那个场标一个同席位呼号的点（`ZSPD_APP` → `ZSSS_APP`），另外画那个场的进近多边形。坐标取机场表。三字码经 `lib/airportCodes.ts` 落到 ICAO，标牌写 ICAO；备用写法（`IsPseudo=1`）只给场面席位认。那个场已有人登着同一席位时不标。
+- ATIS 按 `feed.atis` 这个数组认，不按 facility；不画范围不画圈，不算进管制按钮的角标数。
 
-数据在 `src/basemap/atc/`：`boundaries.geojson`、`firs.json`（VATSpy，含扇区划分）、`tracon.geojson`（SimAware）、`airports.json`（机场坐标）、`airport-codes.json`（三字码 → ICAO）。五份是 can-radar `public/` 下同名文件的拷贝，由它的 `scripts/build-vatspy.mjs` 生成，在那边刷新再拷过来。情报区图层用的 `src/basemap/firs.json` 是另一份，筛掉了扇区划分，不用于这一层。进近多边形 2.7 MB，只在有进近在线或 Covering 名字需要时取；两张机场表只在区域 / FSS 以外的席位或 ATIS 写了 Extending 时取。
+数据在 `src/basemap/atc/`：`boundaries.geojson`、`firs.json`（VATSpy，含扇区划分）、`tracon.geojson`（SimAware）、`airports.json`（机场坐标）、`airport-codes.json`（三字码 → ICAO）。五份是 can-radar `public/` 下同名文件的拷贝，由它的 `scripts/build-vatspy.mjs` 生成，在那边刷新再拷过来。情报区图层用的 `src/basemap/firs.json` 是另一份，筛掉了扇区划分，不用于这一层。进近多边形 2.7 MB，只在有进近在线或 Covering 名字需要时取；两张机场表在有场面席位或 ATIS 在线、或者区域 / FSS 以外的席位写了 Extending 时取。
 
-点地图上的席位（点、标注、区域或进近范围；范围圈不接点击）弹出详情卡 `components/map/AtcDetails.vue`，内容照 can-radar 的 `RadarDetails.vue`：管制区 / 覆盖扇区 / 延伸席位 / 频率 / 成员 / 等级 / 在线时长，加 ATC info 或 ATIS 原文。点空处收起，席位下线时跟着消失。卡片是地图岛屿自己的浮层，不经 mapBus。
+点地图上的席位（机场标牌、点、标注、区域或进近范围；范围圈和情报区代号不接点击，清单是 `chartStyle.ts` 的 `ATC_STATION_LAYERS`）弹出详情卡 `components/map/AtcDetails.vue`，内容照 can-radar 的 `RadarDetails.vue`：管制区 / 覆盖扇区 / 延伸席位 / 频率 / 成员 / 等级 / 在线时长，加 ATC info 或 ATIS 原文。点空处收起，席位下线时跟着消失。卡片是地图岛屿自己的浮层，不经 mapBus。
 
 点飞机（别人的、自己那架、航班标注）弹出 `components/map/PilotDetails.vue`，内容照 can-radar：空中 / 地面、机型、起降机场、剩余距离和预计到达（机场表 `lib/airportCoords.ts`，地速低于 30 kt 不给 ETA）、高度 / 高度层 / 地速 / 航向、应答机、飞行规则、飞行计划、航路和备注（默认收起）、成员 / CAN ID / 在线时长，加一个「在地图上居中」。按 CID 认飞机。和席位卡同一位置，一次一张；关掉机组那层时收起。每个要素带 `station`（原席位呼号），Extending 出去的点也指回原席位。
 
-这一层不依赖边界图层的开关。测试在 `lib/atcCoverage.test.ts`。
+这一层不依赖边界图层的开关。测试在 `lib/atcCoverage.test.ts`、`lib/atcTags.test.ts`。
 
 ### 概览的起降天气：本网 ATIS 优先
 
@@ -379,6 +385,21 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 上会把周围的航路糊掉，但它们仍然在，只是让位。航班标注（呼号 + 高度层）**7 级以上才
 出现且不标地面的** —— 原来完全不标，理由是"满屏呼号会把航图盖掉"，那句话在全国视野
 下对，放大到看一个机场时就不对了，而 MapLibre 自带碰撞检测。
+
+航班标注按上、下、右、左依次试方位（`text-variable-anchor` + `text-radial-offset`），
+挤不下换一边；`symbol-sort-key` 是要素的 `near`（`toTrafficPoints` 算的、到自己那架
+的大圆海里数，没连线时全是 0），离自己近的先放名字。
+
+**飞机图标**是客机俯视轮廓（`chartIcons.ts` 的 `AIRCRAFT_SHAPE`，1 倍长 28 CSS 像素），
+按真正的距离场画（`sdfPolygonImage`，同等待箭头），所以 `icon-halo-*` 能描一圈底色边：
+机组在飞那档 z4/7/10 约 18/22/27 像素、描边 1.5；自己那架 28/34/40、描边 2。第一版是
+11 像素的实心三角标成 SDF，图上只剩三四个像素的一团。
+
+**自己那架**是洋红（浅 `#c2187a`、深 `#ff5fb8`，航迹同色），和高度色带、底色都拉得
+开。飞机下面压一枚半透明的**航向楔**（`own-wedge`，`OWN_WEDGE_ICON`）：窄头在飞机上，
+沿航向张开约 70 像素，地面上不画（`toOwnPoint` 的 `onGround`，判法同 `isOnGround`）。
+自己的标注压得住别人（`text-allow-overlap`），但不再 `ignore-placement`，别人的标注
+会绕开它。
 
 ### 实时那两层是**两个**开关
 
@@ -463,7 +484,7 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 
 **图层顺序**，自下而上：底图 → 机场地面 → 空域填充 → 空域和情报区边界 → 空域立体块 →
 航路 → 计划航线 → 航线高度剖面 → 航路点 / 导航台 / 机场符号 → 标注 → 机组高度柱 →
-在线机组 → 自己的航迹 → 自己。
+在线机组 → 自己的航迹 → 自己的航向楔 → 自己。
 
 **标注优先级**靠图层顺序（MapLibre 先放上面的）：管制 > 计划航线的起降机场 > 机场 >
 导航台 > 航路代号牌 > 航路点 > 计划航线中间的点 > 经纬网度数；同层内用
@@ -535,8 +556,8 @@ CTR / APP 仍默认关，开了就画，不设门槛。
 
 **符号**在 `lib/chartIcons.ts` 用 canvas 画，两套主题各一份，颜色画进图里。画布按
 符号实际大小裁，`icon-size` 留在 1 附近。航路点空心三角；VOR 六边形、VOR/DME 方框套
-六边形、DME 方框、NDB 点环；机场蓝色小圆，主要机场实心、其余空心。飞机是 SDF
-（`icon-color` 着色）。注册的图片名由 `chartStyle.test.ts` 对照 `allImageIds()`。
+六边形、DME 方框、NDB 点环；机场蓝色小圆，主要机场实心、其余空心。飞机和航向楔是
+距离场 SDF（`icon-color` 着色、`icon-halo-*` 描边）。注册的图片名由 `chartStyle.test.ts` 对照 `allImageIds()`。
 
 **分类映射**在 `lib/aip.ts`：`navaidClass`（can-db 的 `kind`：`VOR/DME`、`VOR`、
 `DME`、`NDB`；`TACAN`、`VORTAC` 预留）和 `airspaceClass`（`restricted` 族的 `P` 禁
