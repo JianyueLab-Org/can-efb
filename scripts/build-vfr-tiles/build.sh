@@ -4,6 +4,7 @@
 # 用法（在 can-efb 根目录）：
 #   scripts/build-vfr-tiles/build.sh            全范围 55–180E / 20S–70N（下载约 20 GB，跑数小时）
 #   scripts/build-vfr-tiles/build.sh --sample   只做台湾，几分钟，用来核对样式和流程
+#   scripts/build-vfr-tiles/build.sh --region   中国大陆、台湾、日本、韩国、朝鲜（73–146E / 15–54N，下载约 5 GB）
 #
 # 产物在 .temp/vfr-tiles/<YYYYMMDD>/，下载和中间文件在 .temp/vfr-build/（可重复使用）。
 # .temp/vfr-build/ 里已下好的文件原样复用，不会去取新版；要用最新数据重建，先删掉这个目录。
@@ -26,6 +27,9 @@ mkdir -p "$WORK" "$OUT"
 if [ "${1:-}" = "--sample" ]; then
   AREAS=(asia/taiwan)
   WEST=119 SOUTH=21 EAST=123 NORTH=26
+elif [ "${1:-}" = "--region" ]; then
+  AREAS=(asia/china asia/taiwan asia/japan asia/south-korea asia/north-korea)
+  WEST=73 SOUTH=15 EAST=146 NORTH=54
 else
   AREAS=(asia russia australia-oceania)
   WEST=55 SOUTH=-20 EAST=180 NORTH=70

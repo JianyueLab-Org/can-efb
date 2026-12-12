@@ -1019,7 +1019,7 @@ FlightPlan、Airports、AirportDetail、AirportCharts、ProcedurePicker、RouteG
 
 ## VFR 地面瓦片
 
-- 生成：`scripts/build-vfr-tiles/build.sh`（全范围，数小时）或 `--sample`（台湾，几分钟）。工具全经 nix。
+- 生成：`scripts/build-vfr-tiles/build.sh`（全范围，数小时）、`--region`（中国大陆、台湾、日本、韩国、朝鲜，73–146E / 15–54N）或 `--sample`（台湾，几分钟）。工具全经 nix。
   产物在 `.temp/vfr-tiles/<YYYYMMDD>/`：`vfr-ground.pmtiles`（OSM，z0–11）、`vfr-dem.pmtiles`
   （Copernicus GLO-90，terrarium PNG，z0–9）、`manifest.json`。
 - 图层名和 `kind` 取值写在 `scripts/build-vfr-tiles/ground.yml`，和 `chartStyle.ts` 的 `vfr-*` 图层一一对应，
