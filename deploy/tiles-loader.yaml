@@ -1,0 +1,64 @@
+# 往 can-efb-tiles 卷里灌 VFR 地面瓦片用的临时 Pod。
+#
+# app 把这个卷挂成只读，kubectl cp 进 app 永远得到 Read-only file system。写入要另一个
+# 挂同一个卷的 Pod，卷是 ReadWriteMany，两者可以同时挂。
+#
+# 瓦片是生成物，不进仓库，也不进镜像。整套流程（在 can-efb 根目录）：
+#
+#   # 1. 生成（数小时）：
+#   scripts/build-vfr-tiles/build.sh
+#   V=$(ls .temp/vfr-tiles | tail -1)
+#
+#   # 2. 灌进去：新版本是一个新目录，旧目录先留着（滚动部署期间老页面还在用）。
+#   kubectl -n can-efb apply -f deploy/tiles-loader.yaml
+#   kubectl -n can-efb wait --for=condition=Ready pod/tiles-loader --timeout=120s
+#   kubectl -n can-efb exec tiles-loader -- mkdir -p /data/tiles/$V
+#   for f in vfr-ground.pmtiles vfr-dem.pmtiles manifest.json; do
+#     kubectl -n can-efb cp .temp/vfr-tiles/$V/$f tiles-loader:/data/tiles/$V/$f
+#   done
+#   kubectl -n can-efb exec tiles-loader -- ls -l /data/tiles/$V
+#
+#   # 3. 核对：新版本目录里三个文件的大小和 manifest.json 里的 bytes 一致。
+#
+#   # 4. deploy/k8s.yaml 的 VFR_TILES_VERSION 改成 $V，提交推到 main，CI 部署。
+#
+#   # 5. 验证（瓦片路由不问会话）：
+#   curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' \
+#     https://efb.ceruleanavi.net/tiles/ground@$V/5/26/12
+#
+#   # 6. 下一次换数据时删掉更早的版本目录，再删 Pod：
+#   kubectl -n can-efb exec tiles-loader -- rm -rf /data/tiles/<更早的版本>
+#   kubectl -n can-efb delete pod tiles-loader
+apiVersion: v1
+kind: Pod
+metadata:
+  name: tiles-loader
+  namespace: can-efb
+spec:
+  restartPolicy: Never
+  securityContext:
+    # 卷是新建的，根目录属 root；给个 fsGroup 才写得进去。和 app 同一个 uid。
+    fsGroup: 1000
+  containers:
+    - name: loader
+      # kubectl cp 是把 tar 流灌进容器再解开，所以镜像里必须有 tar。
+      image: busybox:1.36
+      command: ["sh", "-c", "sleep 3600"]
+      volumeMounts:
+        - name: tiles
+          mountPath: /data/tiles
+          # 这里不能是 readOnly：这个 Pod 存在就是为了写。
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: { drop: ["ALL"] }
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+  volumes:
+    - name: tiles
+      persistentVolumeClaim:
+        claimName: can-efb-tiles
