@@ -1,5 +1,6 @@
 import { expect, test, describe } from "bun:test";
 import {
+  controllerCoord,
   toOwnPoint,
   toTrafficPoints,
   type Datafeed,
@@ -26,6 +27,27 @@ const feed = (pilots: DatafeedPilot[]): Datafeed => ({
   controllers: [],
   general: { atc: 0, pilots: pilots.length, update: "", update_timestamp: 0 },
   pilots,
+});
+
+describe("controllerCoord", () => {
+  const at = (latitude: string, longitude: string) =>
+    controllerCoord({ latitude, longitude });
+
+  test("赤道和本初子午线上的坐标是真的", () => {
+    expect(at("0", "103.5")).toEqual([103.5, 0]);
+    expect(at("51.5", "0")).toEqual([0, 51.5]);
+  });
+
+  test("(0,0) 是没报坐标，丢掉", () => {
+    expect(at("0", "0")).toBeNull();
+    expect(at("0.0", "-0")).toBeNull();
+  });
+
+  test("空串和脏值丢掉，不当成 0", () => {
+    expect(at("", "121")).toBeNull();
+    expect(at(" ", "121")).toBeNull();
+    expect(at("31", "abc")).toBeNull();
+  });
 });
 
 describe("toTrafficPoints 的 near", () => {

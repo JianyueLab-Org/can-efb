@@ -33,7 +33,7 @@ import {
   sdfPolygonImage,
   registeredImageIds,
 } from "@/lib/chartIcons";
-import { AIRSPACE, ATC_BOX_IMAGE, ATC_STATION_LAYERS } from "@/lib/chartStyle";
+import { AIRSPACE, atcBoxImage, ATC_STATION_LAYERS } from "@/lib/chartStyle";
 import { parseTagImageId, tagImageId } from "@/lib/atcTags";
 import { contrast, luminance, rgbOf } from "@/lib/contrast";
 import { altitudeRamp } from "@/lib/traffic";
@@ -825,7 +825,12 @@ describe("在线管制", () => {
     expect(kind("atc-area-labels", "tracon")).toBe(true);
     expect(kind("atc-area-labels", "firName")).toBe(false);
     const box = layer("atc-area-labels").layout;
-    expect(box?.["icon-image"]).toBe(ATC_BOX_IMAGE);
+    expect(box?.["icon-image"]).toBe(atcBoxImage("light"));
+    expect(atcBoxImage("dark")).not.toBe(atcBoxImage("light"));
+    const dark = themedProperties("dark").find(
+      (p) => p.layer === "atc-area-labels" && p.name === "icon-image",
+    );
+    expect(dark?.value).toBe(atcBoxImage("dark"));
     expect(box?.["icon-text-fit"]).toBe("both");
     expect(layer("atc-labels").layout?.["text-field"]).toEqual([
       "get",

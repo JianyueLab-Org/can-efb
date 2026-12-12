@@ -223,15 +223,26 @@ export function onlineAtis(feed: Datafeed | null): DatafeedController[] {
 // ---------------------------------------------------------------- 转成图层要素
 
 /**
- * 管制员的经纬度是**字符串**，这里是唯一需要为它写解析的地方。
+ * 管制员的经纬度是**字符串**，这里是唯一需要为它写解析的地方，回 `[lon, lat]`。
  *
- * 解不出来（空串、0、脏值）就丢掉这一条：datafeed 里管制员的坐标是他自己的视野
- * 中心，不是必填项 —— 一个落在几内亚湾 (0,0) 的席位比不画更糟，因为它看起来像
- * 真的。
+ * 解不出来（空串、脏值）或是 (0,0) 就回 null：datafeed 里管制员的坐标是他自己的
+ * 视野中心，不是必填项，没报时两个都是 0 —— 一个落在几内亚湾的席位比不画更糟，
+ * 因为它看起来像真的。只有一个是 0 的是赤道或本初子午线上的真坐标。
  */
+export function controllerCoord(
+  c: Pick<DatafeedController, "latitude" | "longitude">,
+): [number, number] | null {
+  const lat = parseCoord(c.latitude);
+  const lon = parseCoord(c.longitude);
+  if (lat == null || lon == null || (lat === 0 && lon === 0)) return null;
+  return [lon, lat];
+}
+
 function parseCoord(value: string): number | null {
+  // `Number("")` 是 0，空串要先挡掉。
+  if (value.trim() === "") return null;
   const n = Number(value);
-  return Number.isFinite(n) && n !== 0 ? n : null;
+  return Number.isFinite(n) ? n : null;
 }
 
 export function toControllerPoints(
@@ -239,9 +250,9 @@ export function toControllerPoints(
 ): FeatureCollection {
   const features: Feature[] = [];
   for (const c of list) {
-    const lat = parseCoord(c.latitude);
-    const lon = parseCoord(c.longitude);
-    if (lat == null || lon == null) continue;
+    const at = controllerCoord(c);
+    if (!at) continue;
+    const [lon, lat] = at;
     features.push({
       type: "Feature",
       properties: {

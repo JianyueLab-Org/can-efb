@@ -438,7 +438,7 @@ export const SHIELD = {
 /**
  * 在线管制的标牌，照 Navigraph 在线图的样子：深蓝底白字。
  *
- * - 区域 / 进近的标牌是一个随字拉伸的圆角框（`ATC_BOX_IMAGE`，`icon-text-fit: both`），
+ * - 区域 / 进近的标牌是一个随字拉伸的圆角框（`atcBoxImage`，`icon-text-fit: both`），
  *   `padding` 是字外留白，CSS px，上右下左。
  * - 区域标牌底下那行情报区代号是大号绿字（`firName`、`firNameSize`）。
  * - 机场标牌（`lib/atcTags.ts`）的底色按主题（`body`），格子没人时是 `unlit`。
@@ -457,8 +457,10 @@ export const ATC_LABEL = {
   firNameSize: 18,
 } as const;
 
-/** 区域 / 进近标牌的框，不分主题（深蓝底在两套底图上都读得出）。 */
-export const ATC_BOX_IMAGE = "atc-box";
+/** 区域 / 进近标牌的框，按主题各一张（颜色取 `ATC_LABEL` 的 body / border）。 */
+export function atcBoxImage(theme: Theme): string {
+  return `atc-box:${theme}`;
+}
 
 /**
  * 点得中的管制图层：机场标牌、席位点、点的标注、范围的标注、范围本身。范围圈不在
@@ -2098,7 +2100,7 @@ export function buildStyle(
       minzoom: ZOOM.atcAreaLabels,
       filter: ["!", isFirNameLabel],
       layout: {
-        "icon-image": ATC_BOX_IMAGE,
+        "icon-image": atcBoxImage(theme),
         "icon-text-fit": "both",
         "icon-text-fit-padding": ATC_LABEL.padding,
         "text-field": ["get", "label"],

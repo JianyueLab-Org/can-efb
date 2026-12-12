@@ -29,7 +29,7 @@
  * 不写频率（频率在详情卡里）；区域底下另写一行情报区代号，和扇区名相同时不写。
  */
 import type { Feature, FeatureCollection, Geometry, Position } from "geojson";
-import type { DatafeedController } from "@/lib/datafeed";
+import { controllerCoord, type DatafeedController } from "@/lib/datafeed";
 import type { LatLon } from "@/lib/geo";
 import { isLocalPosition, ownsAirspace } from "@/lib/atc";
 import { buildAtcTags } from "@/lib/atcTags";
@@ -410,11 +410,6 @@ export function rangeCircle(lat: number, lon: number, nm: number): Position[] {
   return ring;
 }
 
-function parseCoord(value: string): number | null {
-  const n = Number(value);
-  return Number.isFinite(n) && n !== 0 ? n : null;
-}
-
 // ---------------------------------------------------------------- 合起来
 
 export type AreaKind = "fir" | "tracon" | "ring";
@@ -618,9 +613,9 @@ export function buildCoverage(
     // 它们根本不进画圈那一段）。
     if (ownsAirspace(c.facility)) continue;
     const nm = Math.min(c.visual_range ?? 0, MAX_RANGE_NM);
-    const lat = parseCoord(c.latitude);
-    const lon = parseCoord(c.longitude);
-    if (nm <= 0 || lat == null || lon == null) continue;
+    const at = controllerCoord(c);
+    if (nm <= 0 || !at) continue;
+    const [lon, lat] = at;
     area(
       c,
       {

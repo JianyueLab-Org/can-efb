@@ -9,7 +9,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { FACILITY_COLORS } from "@/lib/atc";
 import { parseTagImageId, TAG_CELLS, TAG_FACILITIES } from "@/lib/atcTags";
-import { ATC_BOX_IMAGE, ATC_LABEL, type Theme } from "@/lib/chartStyle";
+import { atcBoxImage, ATC_LABEL, type Theme } from "@/lib/chartStyle";
 import { contrast, luminance, rgbOf } from "@/lib/contrast";
 
 const RATIO = 2;
@@ -140,14 +140,14 @@ export function drawAtcTag(
 const BOX = 24;
 const BOX_R = 6;
 
-function drawAtcBox(): ImageData | null {
+function drawAtcBox(theme: Theme): ImageData | null {
   const ctx = canvas(BOX, BOX);
   if (!ctx) return null;
-  ctx.fillStyle = ATC_LABEL.border.light;
+  ctx.fillStyle = ATC_LABEL.border[theme];
   ctx.beginPath();
   ctx.roundRect(0, 0, BOX, BOX, BOX_R);
   ctx.fill();
-  ctx.fillStyle = ATC_LABEL.body.light;
+  ctx.fillStyle = ATC_LABEL.body[theme];
   ctx.beginPath();
   ctx.roundRect(RATIO, RATIO, BOX - RATIO * 2, BOX - RATIO * 2, BOX_R - RATIO);
   ctx.fill();
@@ -159,8 +159,11 @@ function drawAtcBox(): ImageData | null {
  * 交回 `registerChartIcons`。已注册的不重画。
  */
 export function addAtcImage(map: MapLibreMap, id: string): boolean {
-  if (id === ATC_BOX_IMAGE) {
-    const data = map.hasImage(id) ? null : drawAtcBox();
+  const boxTheme = (["light", "dark"] as const).find(
+    (t) => id === atcBoxImage(t),
+  );
+  if (boxTheme) {
+    const data = map.hasImage(id) ? null : drawAtcBox(boxTheme);
     if (data) {
       map.addImage(id, data, {
         pixelRatio: RATIO,

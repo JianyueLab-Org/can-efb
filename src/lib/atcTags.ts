@@ -9,7 +9,7 @@
  * （`components/map/atcTagImage.ts`），图片名里带机场、四格和主题，见 `tagImageId`。
  */
 import type { Feature, FeatureCollection } from "geojson";
-import type { DatafeedController } from "@/lib/datafeed";
+import { controllerCoord, type DatafeedController } from "@/lib/datafeed";
 import type { LatLon } from "@/lib/geo";
 import type { Theme } from "@/lib/chartStyle";
 import { stationField } from "@/lib/airportCodes";
@@ -72,11 +72,6 @@ export function tagImageExpression(theme: Theme): unknown {
   ];
 }
 
-function parseCoord(value: string): number | null {
-  const n = Number(value);
-  return Number.isFinite(n) && n !== 0 ? n : null;
-}
-
 interface Field {
   icao: string;
   lit: boolean[];
@@ -128,14 +123,7 @@ export function buildAtcTags(
   };
 
   for (const c of stations) {
-    const lat = parseCoord(c.latitude);
-    const lon = parseCoord(c.longitude);
-    add(
-      c.callsign,
-      c.facility,
-      c.callsign,
-      lat == null || lon == null ? null : [lon, lat],
-    );
+    add(c.callsign, c.facility, c.callsign, controllerCoord(c));
   }
   for (const f of extended) {
     const p = f.properties ?? {};
