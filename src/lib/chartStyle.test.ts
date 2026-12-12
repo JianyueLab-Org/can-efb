@@ -882,16 +882,25 @@ describe("VFR 地面图层", () => {
     const style = buildStyle("light", [], [], {
       vfrTiles: { origin: "https://efb.test", version: "20261212" },
     });
-    const ground = style.sources["vfr-ground"] as { tiles: string[] };
+    const ground = style.sources["vfr-ground"] as {
+      tiles: string[];
+      maxzoom: number;
+    };
     const dem = style.sources["vfr-dem"] as {
       tiles: string[];
       encoding: string;
       maxzoom: number;
+      tileSize: number;
     };
     expect(ground.tiles[0]).toBe(
       "https://efb.test/tiles/ground@20261212/{z}/{x}/{y}",
     );
     expect(dem.encoding).toBe("terrarium");
     expect(dem.maxzoom).toBe(9);
+    expect(ground.maxzoom).toBe(11);
+    expect(dem.tiles[0]).toBe(
+      "https://efb.test/tiles/dem@20261212/{z}/{x}/{y}",
+    );
+    expect(dem.tileSize).toBe(256);
   });
 });

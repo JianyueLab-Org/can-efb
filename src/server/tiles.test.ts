@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { vfrTilesDir, vfrTilesVersion } from "@/lib/config";
 import {
@@ -36,6 +36,11 @@ describe("parseTileRequest", () => {
     expect(parseTileRequest("ground@20261212", "1", "0x1", "0")).toBeNull();
     expect(parseTileRequest(undefined, "1", "0", "0")).toBeNull();
   });
+
+  test("坐标不收前导零，单个 0 照收", () => {
+    expect(parseTileRequest("ground@20261212", "01", "0", "0")).toBeNull();
+    expect(parseTileRequest("ground@20261212", "0", "0", "0")).not.toBeNull();
+  });
 });
 
 describe("NodeFileSource", () => {
@@ -47,11 +52,14 @@ describe("NodeFileSource", () => {
     const path = join(dir, "bytes.bin");
     writeFileSync(path, Buffer.from("0123456789"));
     const source = new NodeFileSource(path);
-    const mid = await source.getBytes(3, 4);
-    expect(Buffer.from(mid.data).toString()).toBe("3456");
-    const tail = await source.getBytes(8, 10);
-    expect(Buffer.from(tail.data).toString()).toBe("89");
-    await source.close();
+    try {
+      const mid = await source.getBytes(3, 4);
+      expect(Buffer.from(mid.data).toString()).toBe("3456");
+      const tail = await source.getBytes(8, 10);
+      expect(Buffer.from(tail.data).toString()).toBe("89");
+    } finally {
+      await source.close();
+    }
   });
 });
 
@@ -74,6 +82,21 @@ describe("tileResponse", () => {
     const res = await tileResponse(dem(1, 1, 0, "19990101"), FIXTURE_DIR);
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test("坏归档换成好的之后，同一请求回 200", async () => {
+    const dir = join(import.meta.dir, "../../.temp/tiles-corrupt");
+    const file = join(dir, "20261212/vfr-dem.pmtiles");
+    try {
+      mkdirSync(join(dir, "20261212"), { recursive: true });
+      writeFileSync(file, Buffer.alloc(256, 0x5a));
+      await expect(tileResponse(dem(1, 1, 0), dir)).rejects.toThrow();
+      copyFileSync(join(FIXTURE_DIR, "20261212/vfr-dem.pmtiles"), file);
+      const res = await tileResponse(dem(1, 1, 0), dir);
+      expect(res.status).toBe(200);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

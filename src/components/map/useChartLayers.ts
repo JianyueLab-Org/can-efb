@@ -236,6 +236,8 @@ export function useChartLayers(options: ChartLayerOptions) {
     } catch (error) {
       // 过期的这一次（NAIP 开关翻过）：块已经清过，也不替新的那一次报失败。
       if (gen !== aip.gen) return;
+      // 取的途中换了图：失败属于旧图，不挂到新图上（VFR 图上重试什么都不做，提示会一直挂着）。
+      if (level !== chart.value) return;
       // 取失败的块 `airwayBlocks` 放回去了，下次视野变化或重试时再取。开关留着，和
       // MORA 同一条。
       if (isDenied(error)) notice.noteDenied();

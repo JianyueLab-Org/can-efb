@@ -43,7 +43,7 @@ spec:
     - name: loader
       # kubectl cp 是把 tar 流灌进容器再解开，所以镜像里必须有 tar。
       image: busybox:1.36
-      command: ["sh", "-c", "sleep 3600"]
+      command: ["sh", "-c", "sleep infinity"]
       volumeMounts:
         - name: tiles
           mountPath: /data/tiles

@@ -128,8 +128,7 @@ export function readPrefs(
     if (typeof saved.airway === "string" && saved.airways === undefined) {
       saved.airways = saved.airway !== "off";
     }
-    // 旧偏好选的是哪一层，就是哪张航图；`off` 不带层级，用默认值。
-    // 旧的三选一里只有 high / low 两张图，没有 vfr。
+    // 旧偏好选的层就是航图（只有 high / low，没有 vfr）；`off` 不带层级，用默认值。
     if (
       saved.chart === undefined &&
       (saved.airway === "high" || saved.airway === "low")

@@ -30,7 +30,7 @@ export interface TileRequest {
 }
 
 const SET = /^(ground|dem)@(\d{8})$/;
-const INT = /^\d{1,4}$/;
+const INT = /^(0|[1-9]\d{0,3})$/;
 
 export function parseTileRequest(
   set?: string,
@@ -71,7 +71,7 @@ export class NodeFileSource implements Source {
     return this.handle;
   }
 
-  /** 关掉打开过的句柄并忘掉它；没开过就什么都不做。线上归档常开，只有测试要关。 */
+  /** 关掉打开过的句柄并忘掉它；没开过就什么都不做。线上归档常开，出错丢弃时才关。 */
   async close(): Promise<void> {
     const handle = this.handle;
     this.handle = null;
@@ -89,15 +89,26 @@ export class NodeFileSource implements Source {
 }
 
 /** 打开过的归档，按路径复用：头和目录 PMTiles 自己缓存着。 */
-const archives = new Map<string, PMTiles>();
+const archives = new Map<
+  string,
+  { pmtiles: PMTiles; source: NodeFileSource }
+>();
 
 function archive(path: string): PMTiles {
   let a = archives.get(path);
   if (!a) {
-    a = new PMTiles(new NodeFileSource(path));
+    const source = new NodeFileSource(path);
+    a = { pmtiles: new PMTiles(source), source };
     archives.set(path, a);
   }
-  return a;
+  return a.pmtiles;
+}
+
+/** 丢掉缓存的归档并关掉它的句柄。 */
+async function evict(path: string): Promise<void> {
+  const a = archives.get(path);
+  archives.delete(path);
+  await a?.source.close();
 }
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -131,8 +142,9 @@ export async function tileResponse(
       },
     });
   } catch (error) {
+    // 任何错误都丢掉缓存的归档：坏的或灌了一半的文件换好之后，下次请求重新打开。
+    await evict(path);
     if ((error as { code?: unknown }).code !== "ENOENT") throw error;
-    archives.delete(path);
     return Response.json(
       { error: "tiles_missing", message: "VFR 瓦片文件不在。" },
       { status: 503, headers: { "cache-control": "no-store" } },
