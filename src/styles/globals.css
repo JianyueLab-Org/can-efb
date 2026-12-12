@@ -786,7 +786,7 @@
   font-size: 0.6875rem;
   line-height: 1.1;
 }
-/* HIGH / LOW 在上，IFR 在下。 */
+/* HIGH / LOW 在上，IFR 在下；VFR 只有一行。 */
 .map-tool-chart {
   font-size: 0.6875rem;
   font-weight: 600;

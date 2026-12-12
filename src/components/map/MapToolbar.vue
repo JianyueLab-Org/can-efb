@@ -5,7 +5,8 @@
  * 可见区够宽时（`.map-overlay` 容器 ≥ 30rem）每颗按钮图标下面写一个短名字，和模式条
  * 一样是带字的；窄了只剩图标，名字在 `aria-label` 和 `title`。
  *
- * 专注（`routeFocus`）：计划以外的航路网压淡，打开时顺带打开管制和天气。它和航图那一组挨着，都是「这张图画成什么样」。
+ * 专注（`routeFocus`）：计划以外的航路网压淡，打开时顺带打开管制和天气。它和航图
+ * 那一组挨着，都是「这张图画成什么样」。
  *
  * 图层按钮向右弹出静态那几层，分三组：导航（航路、导航台、大洋航迹）、空域（情报区、
  * 区域、进近、限制区）、地形（MORA）。哪一层没取到，就在那一层下面说，带重试；菜单
@@ -114,7 +115,6 @@ const layersName = computed(() =>
 );
 
 const CHARTS: readonly EnrouteChart[] = ["high", "low", "vfr"];
-const chartEls = ref<HTMLButtonElement[]>([]);
 
 function chartTitle(c: EnrouteChart): string {
   if (c === "high") return props.text.chartHigh;
@@ -137,9 +137,11 @@ async function onChartKey(event: KeyboardEvent) {
   );
   if (next === null) return;
   event.preventDefault();
+  // currentTarget 在事件派发完就变成 null，要在 await 之前取下来
+  const group = event.currentTarget as HTMLElement;
   emit("chart", CHARTS[next]);
   await nextTick();
-  chartEls.value[next]?.focus();
+  group.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
 }
 
 const locateName = computed(() =>
@@ -218,7 +220,6 @@ onBeforeUnmount(() => {
       <button
         v-for="c in CHARTS"
         :key="c"
-        ref="chartEls"
         type="button"
         role="radio"
         class="map-tool-btn map-tool-chart"
