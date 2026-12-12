@@ -18,7 +18,8 @@ const EXPANDED_MIN_PX = 768;
 /**
  * 降水开着时的门槛。模式条那一行多一条图例（约 10rem），署名多一行「Weather ©
  * OpenWeather」：1440 宽的屏上配 standard 面板，可见区约 950 px，图例正好压在署名
- * 开头。这两样加起来约 1000 px，留一点余量。
+ * 开头。这两样加起来约 1000 px，留一点余量。VFR 图上多的 OSM / Copernicus 那行比
+ * OpenWeather 还长，也用这个门槛。
  */
 const EXPANDED_WITH_WEATHER_MIN_PX = 1080;
 
@@ -94,7 +95,9 @@ export function createAttribution(
       ?.classList.toggle(
         "maplibregl-compact-show",
         width >=
-          (source().weather ? EXPANDED_WITH_WEATHER_MIN_PX : EXPANDED_MIN_PX),
+          (source().weather || source().vfr
+            ? EXPANDED_WITH_WEATHER_MIN_PX
+            : EXPANDED_MIN_PX),
       );
   }
 

@@ -322,6 +322,21 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </div>
+        <!-- 地面底图不在任何一组里（没有开关，跟着 VFR 图走），没取到时单独挂一行。 -->
+        <div
+          v-if="staticFailures.includes('ground')"
+          class="map-layer-failure"
+          role="status"
+        >
+          <span>{{ text.layerFailed.replace("{layer}", labels.ground) }}</span>
+          <button
+            type="button"
+            class="link shrink-0"
+            @click="emit('retry', 'ground')"
+          >
+            {{ text.retry }}
+          </button>
+        </div>
         <!-- 手机上 3D 在这里，不占工具栏的一格。 -->
         <div
           v-if="phone"
