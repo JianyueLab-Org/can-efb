@@ -146,6 +146,16 @@ const user = toFrameUser(Astro.locals.user);
             high: t("map.toolbar.high"),
             low: t("map.toolbar.low"),
             chartSwitch: t("map.toolbar.chartSwitch"),
+            focus: t("map.toolbar.focus"),
+            focusShort: t("map.toolbar.focusShort"),
+            focusHint: t("map.toolbar.focusHint"),
+            locateShort: t("map.toolbar.locateShort"),
+            groups: {
+              navigation: t("map.toolbar.groups.navigation"),
+              airspace: t("map.toolbar.groups.airspace"),
+              terrain: t("map.toolbar.groups.terrain"),
+              view: t("map.toolbar.groups.view"),
+            },
           },
           pinboard: {
             label: t("map.pinboard.label"),
@@ -155,7 +165,9 @@ const user = toFrameUser(Astro.locals.user);
             planFailed: t("map.pinboard.planFailed"),
             noPins: t("map.pinboard.noPins"),
             unpin: t("map.pinboard.unpin"),
-            auto: t("airports.charts.pins.auto"),
+            tab: t("map.pinboard.tab"),
+            tabAuto: t("map.pinboard.tabAuto"),
+            autoHint: t("airports.charts.pins.autoHint"),
             retry: t("common.retry"),
             loading: t("common.loading"),
             chip: {

@@ -45,12 +45,17 @@ const emit = defineEmits<{ back: [] }>();
 const t = createTranslator(props.messages);
 
 type DetailTab = "info" | "charts";
-const tab = ref<DetailTab>("info");
+/** 当前标签。由 Airports 写进地址栏（`?tab=charts`），深链接打开时带进来。 */
+const tab = defineModel<DetailTab>("tab", { default: "info" });
 /** 航图第一次切过去才取，之后 v-show 保留（列表、搜索词、打开着的查看器都在）。 */
 const chartsOpened = ref(false);
-watch(tab, (value) => {
-  if (value === "charts") chartsOpened.value = true;
-});
+watch(
+  tab,
+  (value) => {
+    if (value === "charts") chartsOpened.value = true;
+  },
+  { immediate: true },
+);
 const uid = useId();
 const tabsEl = ref<{ $el: HTMLElement } | null>(null);
 const tabId = (value: DetailTab) => `${uid}-tab-${value}`;

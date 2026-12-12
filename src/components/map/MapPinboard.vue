@@ -41,13 +41,18 @@ export interface MapPinboardText {
   planFailed: string;
   noPins: string;
   unpin: string;
-  auto: string;
+  /** 标签的名字：「{icao} {chart}」。 */
+  tab: string;
+  /** 自动钉住的标签的名字：「{icao} {chart}，自动钉住」。 */
+  tabAuto: string;
+  /** 小点是什么：自动钉住的说明，放在标签的 title 里。 */
+  autoHint: string;
   retry: string;
   loading: string;
   chip: Record<AirportChip, string>;
 }
 
-defineProps<{
+const props = defineProps<{
   text: MapPinboardText;
   /** 全部航图列表开着。 */
   listOpen: boolean;
@@ -72,6 +77,18 @@ const view = computed(() =>
     pinboardGroups(groups.value, emptyReason.value, emptyBody.value),
   ),
 );
+
+/** 标签的名字带上 ICAO：三个机场各有一张「机场图」，读屏要分得出来。 */
+function tabName(icao: string, chart: ChartEntry, auto: boolean): string {
+  return (auto ? props.text.tabAuto : props.text.tab)
+    .replace("{icao}", icao)
+    .replace("{chart}", chart.name);
+}
+
+function tabTitle(icao: string, chart: ChartEntry, auto: boolean): string {
+  const name = `${icao} · ${chart.name}`;
+  return auto ? `${name}\n${props.text.autoHint}` : name;
+}
 
 const bar = ref<HTMLElement | null>(null);
 const listButton = ref<HTMLButtonElement | null>(null);
@@ -346,7 +363,8 @@ onBeforeUnmount(() => {
             openChart?.id === tab.chart.id ? 'is-open' : '',
           ]"
           :aria-current="openChart?.id === tab.chart.id ? 'true' : undefined"
-          :title="tab.chart.name"
+          :aria-label="tabName(g.icao, tab.chart, tab.auto)"
+          :title="tabTitle(g.icao, tab.chart, tab.auto)"
           :data-chart="tab.chart.id"
           @click="onTabClick(tab.chart)"
           @contextmenu.prevent="
@@ -359,7 +377,6 @@ onBeforeUnmount(() => {
         >
           <span class="map-pin-name">{{ tab.chart.name }}</span>
           <span v-if="tab.auto" class="map-pin-auto" aria-hidden="true" />
-          <span v-if="tab.auto" class="sr-only">{{ text.auto }}</span>
         </button>
       </template>
     </div>

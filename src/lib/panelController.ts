@@ -39,6 +39,51 @@ const ANNOUNCE_DEBOUNCE_MS = 80;
 
 let teardown: (() => void) | null = null;
 
+/* ------------------------------------------------ 页面对面板的要求
+
+   概览在有已提交的计划时要面板收着（`collapsePanel`），收起的那一条写着呼号和起降
+   （`setPanelSummary`）。记在模块里而不是直接改 DOM：页面岛屿和 `mountPanel` 谁先
+   谁后不一定，Frame 水合时面板元素还会换一份 —— 每次挂上时照这里摆。换页时
+   `resetPanelPage` 清掉，别的页照旧打开。 */
+
+/** 这一页此刻该不该收着：页面要过一次，之后跟着成员的手。 */
+let pageCollapsed = false;
+let pageSummary: string | null = null;
+const userToggleHandlers = new Set<(collapsed: boolean) => void>();
+/** 挂着的那张面板；还没挂上时要求先记下，挂上时照办。 */
+let live: { collapse: () => void; renderSummary: () => void } | null = null;
+
+/** 把面板收起：桌面和平板收成一条，手机落到收起那一档。 */
+export function collapsePanel(): void {
+  pageCollapsed = true;
+  live?.collapse();
+}
+
+/** 收起时条上那一行，已拼好；`null` 不写，收起时照旧只有按钮或标题。 */
+export function setPanelSummary(text: string | null): void {
+  pageSummary = text;
+  live?.renderSummary();
+}
+
+/**
+ * 成员**自己**展开或收起面板（折叠按钮、把手、拖动、方向键、点收起的那一条）时，
+ * `handler` 收到之后是不是收着。`collapsePanel` 不算。返回退订函数。
+ */
+export function onPanelUserToggle(
+  handler: (collapsed: boolean) => void,
+): () => void {
+  userToggleHandlers.add(handler);
+  return () => {
+    userToggleHandlers.delete(handler);
+  };
+}
+
+/** 换页：上一页的要求作废。 */
+export function resetPanelPage(): void {
+  pageCollapsed = false;
+  pageSummary = null;
+}
+
 function readShellMode(): ShellMode {
   return parseShellMode(
     getComputedStyle(document.documentElement).getPropertyValue("--shell-mode"),
@@ -48,6 +93,7 @@ function readShellMode(): ShellMode {
 export function unmountPanel(): void {
   teardown?.();
   teardown = null;
+  live = null;
 }
 
 export function mountPanel(): void {
@@ -59,6 +105,7 @@ export function mountPanel(): void {
   const body = root.querySelector<HTMLElement>("[data-panel-body]");
   const toggle = root.querySelector<HTMLButtonElement>("[data-panel-toggle]");
   const handle = root.querySelector<HTMLButtonElement>("[data-panel-handle]");
+  const summary = root.querySelector<HTMLElement>("[data-panel-summary]");
   const width: PanelWidth = root.dataset.width === "wide" ? "wide" : "standard";
 
   let mode = readShellMode();
@@ -119,7 +166,21 @@ export function mountPanel(): void {
     }
   }
 
-  const onToggle = () => setCollapsed(root.dataset.collapsed !== "true");
+  /** 成员自己动的：记下，告诉订阅者。 */
+  function userChanged(collapsed: boolean) {
+    pageCollapsed = collapsed;
+    for (const handler of userToggleHandlers) handler(collapsed);
+  }
+
+  function userSetCollapsed(next: boolean) {
+    setCollapsed(next);
+    // `collapse()` 把抽屉那一档也记成了收起；在这里展开之后再跨到手机排布，抽屉不该
+    // 还收着。
+    if (!next && snap === "collapsed") snap = initialSnap(width);
+    userChanged(next);
+  }
+
+  const onToggle = () => userSetCollapsed(root.dataset.collapsed !== "true");
 
   /* ------------------------------------------------ 手机：三档抽屉 */
 
@@ -185,7 +246,7 @@ export function mountPanel(): void {
     if (!dragging) return;
     dragging = false;
     suppressClick = true;
-    applySnap(
+    userSnap(
       snapAfterDrag(
         startOffset + (event.clientY - startY),
         tracker.velocity().y,
@@ -217,18 +278,51 @@ export function mountPanel(): void {
 
   /** 把手能点：一半 ↔ 拉满，收起时回到一半。 */
   function onHandleClick() {
-    applySnap(snap === "half" ? "full" : "half");
+    userSnap(snap === "half" ? "full" : "half");
   }
 
   /** 也能用方向键，拖不了的人一样能调。 */
   function onHandleKeydown(event: KeyboardEvent) {
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      applySnap(snap === "collapsed" ? "half" : "full");
+      userSnap(snap === "collapsed" ? "half" : "full");
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
-      applySnap(snap === "full" ? "half" : "collapsed");
+      userSnap(snap === "full" ? "half" : "collapsed");
     }
+  }
+
+  /** 手势、把手、方向键换的档。跨过「收起」才算成员展开或收起了面板。 */
+  function userSnap(next: SheetSnap) {
+    const was = snap === "collapsed";
+    applySnap(next);
+    if (was !== (next === "collapsed")) userChanged(next === "collapsed");
+  }
+
+  /* ------------------------------------------------ 页面要它收起
+
+     手机上落到收起那一档；桌面和平板收成一条，抽屉那一档也记成收起，跨到手机排布
+     时照旧收着。 */
+
+  function collapse() {
+    if (mode === "phone") {
+      applySnap("collapsed");
+      return;
+    }
+    snap = "collapsed";
+    setCollapsed(true);
+  }
+
+  function renderSummary() {
+    if (!summary) return;
+    summary.textContent = pageSummary ?? "";
+    summary.hidden = !pageSummary;
+  }
+
+  /** 点收起的那一条也展开：手机上它就是露出来的那一截，人会去点它。 */
+  function onSummaryClick() {
+    if (mode === "phone") userSnap("half");
+    else userSetCollapsed(false);
   }
 
   /** 抽屉没拉满时点进输入框就拉满：一半高度放不下键盘上面那一截。 */
@@ -291,6 +385,7 @@ export function mountPanel(): void {
   const resizeObserver = new ResizeObserver(onGeometryChange);
 
   toggle?.addEventListener("click", onToggle);
+  summary?.addEventListener("click", onSummaryClick);
   handle?.addEventListener("click", onHandleClick);
   handle?.addEventListener("keydown", onHandleKeydown);
   root.addEventListener("pointerdown", onPointerDown);
@@ -304,12 +399,20 @@ export function mountPanel(): void {
   window.addEventListener("resize", onResize);
   resizeObserver.observe(root);
 
+  live = { collapse, renderSummary };
+  renderSummary();
+  // 页面在这张面板挂上之前就要过收起，或 Frame 水合换了一张面板：挂上就照着摆。
+  if (pageCollapsed) {
+    snap = "collapsed";
+    if (mode !== "phone") setCollapsed(true);
+  }
   if (mode === "phone") applySnap(snap, false);
   else announce();
 
   teardown = () => {
     if (announceTimer) clearTimeout(announceTimer);
     toggle?.removeEventListener("click", onToggle);
+    summary?.removeEventListener("click", onSummaryClick);
     handle?.removeEventListener("click", onHandleClick);
     handle?.removeEventListener("keydown", onHandleKeydown);
     root.removeEventListener("pointerdown", onPointerDown);

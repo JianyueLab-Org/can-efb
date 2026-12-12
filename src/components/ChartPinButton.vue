@@ -4,7 +4,7 @@ import { Icon } from "@jianyuelab-org/can-ui";
 
 defineProps<{
   pinned: boolean;
-  /** 已翻译，带航图名：「钉住 ILSDMEyRWY16L」，状态由 aria-pressed 表达。 */
+  /** 已翻译，带机场、角色和航图名：「钉住 ZSPD 机场图（落地）」，状态由 aria-pressed 表达。 */
   label: string;
 }>();
 const emit = defineEmits<{ toggle: [] }>();

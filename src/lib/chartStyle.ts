@@ -242,6 +242,11 @@ export const ZOOM = {
   waypointLabels: 5,
   /** 禁区、限制区、危险区。CTR / APP 不设门槛，开了就画。 */
   specialUse: 5,
+  /**
+   * 禁区、限制区的斜线从这一级起画，以下只画边线。全国视野里一片红斜线压着品红的计划
+   * 航线和航路，读不出线；放大到 z7（约 25 NM 比例尺）时区域已经大到斜线不糊。
+   */
+  specialUseHatch: 7,
 
   airspaceLabels: 5,
   /** Grid MORA。一度格在 z5.5 是 64px，再小数字排不下，避让会丢掉一半格子。 */
@@ -355,6 +360,11 @@ export const OPACITY = {
     [10, 0.6],
   ],
   ownTrack: 0.85,
+  /**
+   * 专注航路（`StyleOptions.routeFocus`）时，计划以外的航路、代号牌和航路点乘上这个
+   * 系数：还看得出网在那儿，但不和品红的计划线抢。
+   */
+  focusDim: 0.3,
 } as const;
 
 export const TEXT = {
@@ -932,6 +942,12 @@ const symbolOnly = {
   "icon-ignore-placement": true,
 };
 
+/** 不随主题变、由成员开关的样式选项。`themedProperties` 同样收它。 */
+export interface StyleOptions {
+  /** 专注航路：计划以外的航路、代号牌和航路点压淡（`OPACITY.focusDim`）。 */
+  routeFocus?: boolean;
+}
+
 /**
  * 建整份样式。图层顺序自下而上：
  *
@@ -946,14 +962,25 @@ const symbolOnly = {
 /**
  * `routeLegs`：计划点亮的航段键，见 `onRouteOf`。`routeAirports`：计划航线上的机场代号
  * （`lib/routeGeometry.ts` 的 `routeAirports`），名字归 `route-endpoint-labels` 写。
+ * `options`：成员开关的样式选项，见 `StyleOptions`。
  */
 export function buildStyle(
   theme: Theme,
   routeLegs: readonly string[] = [],
   routeAirports: readonly string[] = [],
+  options: StyleOptions = {},
 ): StyleSpecification {
   const c = COLORS[theme];
   const onRoute = onRouteOf(routeLegs);
+  const onRouteFix = onRouteFixOf(routeLegs);
+  /* 专注时计划以外的线和航路点乘 `focusDim`，标注干脆不放（压淡的字读不出，只剩一
+   * 块块淡色牌子，还照样占着避让的位置）。属性和 filter 在两种状态下都写：`applyStyle`
+   * 只设列出来的，关掉专注时少写一个就留在专注的值上。 */
+  const dimBy = options.routeFocus ? OPACITY.focusDim : 1;
+  const dimmed = (stops: Stops): Stops =>
+    stops.map(([z, v]) => [z, v * dimBy] as const);
+  /** 专注时只留计划上的；平时恒真。 */
+  const focusOnly = (onPlan: unknown) => (options.routeFocus ? onPlan : true);
   const halo = { "text-halo-color": c.halo, "text-halo-width": TEXT.haloWidth };
   const routeLabelPaint = {
     "text-color": c.marker,
@@ -1253,6 +1280,8 @@ export function buildStyle(
       // 限制区和禁区：斜线填充。图块按主题各画一份（`chartIcons.ts`）。
       id: "airspace-hatch",
       type: "fill",
+      // 以下只画边线（`airspace-line`），见 `ZOOM.specialUseHatch`。
+      minzoom: ZOOM.specialUseHatch,
       source: "airspaces",
       filter: [
         "all",
@@ -1371,7 +1400,7 @@ export function buildStyle(
       paint: {
         "line-color": c.airwayLow,
         "line-width": ramp(WIDTH.airwayLow),
-        "line-opacity": ramp(OPACITY.airwayLow),
+        "line-opacity": ramp(dimmed(OPACITY.airwayLow)),
       },
     },
     {
@@ -1400,7 +1429,7 @@ export function buildStyle(
           c.airwayHigh,
         ],
         "line-width": ramp(WIDTH.airwayStub),
-        "line-opacity": ramp(OPACITY.airwayStub),
+        "line-opacity": ramp(dimmed(OPACITY.airwayStub)),
         // 单位是线宽：约 2 像素实、2 像素空。
         "line-dasharray": [2.5, 2.5],
       },
@@ -1428,7 +1457,7 @@ export function buildStyle(
         "line-opacity": rampCase(
           onRoute,
           OPACITY.airwayOnRoute,
-          OPACITY.airwayHigh,
+          dimmed(OPACITY.airwayHigh),
         ),
       },
     },
@@ -1563,6 +1592,7 @@ export function buildStyle(
         "icon-size": ICON.waypoint,
         ...symbolOnly,
       },
+      paint: { "icon-opacity": ["case", onRouteFix, 1, dimBy] },
     },
     {
       id: "navaid-symbols",
@@ -1847,7 +1877,8 @@ export function buildStyle(
       type: "symbol",
       source: "airwayFixes",
       minzoom: ZOOM.waypointLabels,
-      filter: ["all", fixVisible, ["!", onRouteFixOf(routeLegs)]],
+      // 计划上的点名归 `route-labels`；专注时其余的也不写。
+      filter: ["all", fixVisible, ["!", onRouteFix], focusOnly(false)],
       layout: labelLayout(img("waypoint"), ICON.waypoint, {
         "text-field": ["get", "ident"],
         "text-size": TEXT.waypoint,
@@ -1866,6 +1897,7 @@ export function buildStyle(
         "all",
         notStub,
         ["any", notLow, onRoute, [">=", ["zoom"], ZOOM.airwaysLow]],
+        focusOnly(onRoute),
       ],
       layout: {
         "symbol-placement": "line-center",
@@ -2226,9 +2258,15 @@ export function themedProperties(
   theme: Theme,
   routeLegs: readonly string[] = [],
   routeAirports: readonly string[] = [],
+  options: StyleOptions = {},
 ): ThemedProperty[] {
   const out: ThemedProperty[] = [];
-  const style = buildStyle(theme, routeLegs, routeAirports) as unknown as {
+  const style = buildStyle(
+    theme,
+    routeLegs,
+    routeAirports,
+    options,
+  ) as unknown as {
     layers: ChartLayer[];
   };
   for (const layer of style.layers) {

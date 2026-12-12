@@ -7,6 +7,8 @@ import {
   pinboardGroups,
   pinboardReserve,
   pinboardView,
+  pinSequence,
+  stepPinned,
   STRIP_COLOUR,
   toolbarIndex,
   viewerBottom,
@@ -256,5 +258,55 @@ describe("钉板让出的高度", () => {
   test("查看器底边在栏上面再隔一道；没有栏时交回 CSS 默认值", () => {
     expect(viewerBottom(padding, 60)).toBe(12 + 60 + PINBOARD_GAP_PX);
     expect(viewerBottom(padding, 0)).toBeNull();
+  });
+});
+
+describe("pinSequence / stepPinned", () => {
+  const groups = pinboardGroups(
+    [
+      {
+        role: "departure",
+        icao: "ZBTJ",
+        state: data([MAIN, SID]),
+        auto: new Set([1]),
+        pinned: [MAIN, SID],
+      },
+      {
+        role: "arrival",
+        icao: "ZSNB",
+        state: data([APP]),
+        auto: new Set(),
+        pinned: [APP],
+      },
+      {
+        role: "alternate",
+        icao: "ZSPD",
+        state: { kind: "error", status: 0 },
+        auto: new Set(),
+        pinned: [],
+      },
+    ],
+    "none",
+    "noCharts",
+  );
+  const sequence = pinSequence(groups);
+
+  test("钉板从左到右的顺序，带机场", () => {
+    expect(sequence.map((p) => [p.icao, p.chart.id])).toEqual([
+      ["ZBTJ", 1],
+      ["ZBTJ", 2],
+      ["ZSNB", 3],
+    ]);
+  });
+
+  test("跨机场走，两头循环", () => {
+    expect(stepPinned(sequence, 2, 1)?.chart.id).toBe(3);
+    expect(stepPinned(sequence, 3, 1)?.chart.id).toBe(1);
+    expect(stepPinned(sequence, 1, -1)?.chart.id).toBe(3);
+  });
+
+  test("开着的没钉住、或只钉了一张：没有上一张下一张", () => {
+    expect(stepPinned(sequence, 99, 1)).toBeNull();
+    expect(stepPinned(sequence.slice(0, 1), 1, 1)).toBeNull();
   });
 });

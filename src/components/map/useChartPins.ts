@@ -1,7 +1,8 @@
 /**
  * 本次飞行的钉住航图：计划、三个机场各自的航图索引、程序选择、本机存储、查看器里
  * 打开的那一张。MapStage 建一份，经 provide 交给底部钉板（`MapPinboard.vue`）和全
- * 部航图列表（`ChartPins.vue`）；查看器由 MapStage 按 `openChart` 渲染。
+ * 部航图列表（`ChartPins.vue`）；查看器由 MapStage 按 `openChart` 渲染，经
+ * `CHART_VIEWER_NAV` 拿到机场和钉住的顺序（上一张 / 下一张）。
  *
  * 规则在 `lib/chartPins.ts`，这里只管取数和事件：
  *
@@ -9,6 +10,8 @@
  * - `active` 时计划、「不使用受限汇编」一变就重取；不 active 时只记一笔，下次变真
  *   再取。
  * - 程序选择、钉住变了只重读本机存储，不重取。
+ * - 程序选择器里没选的 SID / STAR，用计划航路串首尾写着的那个 —— 只认起飞机场真有的
+ *   SID、落地机场真有的 STAR（`fetchRouteProcedures`，程序名单和选择器同一份缓存）。
  * - 三个机场各管各的状态和重试；回来晚了（`seq` 已经变了）的回应丢掉。
  */
 import {
@@ -17,6 +20,7 @@ import {
   nextTick,
   onBeforeUnmount,
   onMounted,
+  provide,
   ref,
   watch,
   type ComputedRef,
@@ -24,6 +28,7 @@ import {
   type Ref,
 } from "vue";
 import { dbFetch, hideNaip } from "@/lib/naip";
+import { loadAirportProcedures } from "@/lib/procedures";
 import { LOADING } from "@/lib/requestState";
 import { PLAN_CHANGED_EVENT } from "@/lib/mapBus";
 import { loadFlightPlan } from "@/lib/planStore";
@@ -47,18 +52,25 @@ import {
   autoPins,
   CHART_PINS_CHANGED_EVENT,
   EMPTY_PINS,
+  needsRouteProcedures,
+  NO_ROUTE_PROCEDURES,
   pinnedCharts,
+  procedureNames,
   readPins,
   readPlan,
+  routeProcedures,
   sortByCategory,
   togglePin,
   unmatchedProcedures,
+  withRouteProcedures,
   writePins,
   type PinPlan,
   type PinRole,
   type PlanAirport,
+  type RouteProcedures,
   type StoredPins,
 } from "@/lib/chartPins";
+import { pinboardGroups, pinSequence, type PinnedChart } from "@/lib/pinboard";
 
 export type PlanState =
   | { kind: "loading" }
@@ -91,6 +103,48 @@ export interface ChartPinsStore {
 
 export const CHART_PINS_KEY: InjectionKey<ChartPinsStore> =
   Symbol("chart-pins");
+
+/**
+ * 查看器要知道的两件事：开着的这张是哪个机场的（标题写 ICAO），以及按钉板顺序的钉住
+ * 航图（上一张 / 下一张）。地图上由 `useChartPins` provide，机场详情由
+ * `AirportCharts` provide 它那个机场的；拿不到时查看器只看一张。
+ */
+export interface ChartViewerNav {
+  airportOf(chart: ChartEntry): string | null;
+  pinned: ComputedRef<PinnedChart[]>;
+  open(chart: ChartEntry): void;
+}
+
+export const CHART_VIEWER_NAV: InjectionKey<ChartViewerNav> =
+  Symbol("chart-viewer-nav");
+
+/**
+ * 航路串首尾的程序名。选择器里两头都选了就不取；只取没选的那一头的机场。取不到（没
+ * 权限、失败）那一头就是没有：自动钉住只少了程序那几张，全部航图列表照常。
+ */
+export async function fetchRouteProcedures(
+  plan: PinPlan,
+  selection: ProcedureSelection,
+): Promise<RouteProcedures> {
+  if (!needsRouteProcedures(plan.route, selection)) return NO_ROUTE_PROCEDURES;
+  const names = async (icao: string, kind: "sid" | "star", want: boolean) => {
+    if (!want) return null;
+    try {
+      return procedureNames(
+        (await loadAirportProcedures(icao)).procedures,
+        kind,
+      );
+    } catch (error) {
+      console.error(`[efb:chart-pins] ${icao} procedures:`, error);
+      return null;
+    }
+  };
+  const [sids, stars] = await Promise.all([
+    names(plan.departure, "sid", !selection.sid),
+    names(plan.arrival, "star", !selection.star),
+  ]);
+  return routeProcedures(plan.route, sids, stars);
+}
 
 /** 钉板和列表拿 MapStage 那一份。拿不到是接线错了，直接抛。 */
 export function injectChartPins(): ChartPinsStore {
@@ -128,17 +182,32 @@ export function useChartPins(options: {
   const selection = ref<ProcedureSelection>({ ...EMPTY_SELECTION });
   const stored = ref<StoredPins>(EMPTY_PINS);
   const openChart = ref<ChartEntry | null>(null);
+  /** 航路串首尾那两个程序名（这个机场真有的才算）。 */
+  const routeSel = ref<RouteProcedures>(NO_ROUTE_PROCEDURES);
+  /** 自动钉住看的选择：选择器里选了的，没选的那头用航路串里的。 */
+  const effective = computed(() =>
+    withRouteProcedures(selection.value, routeSel.value),
+  );
   /** 打开查看器之前焦点在哪儿，关掉时回去。 */
   let returnFocus: HTMLElement | null = null;
   let loaded = false;
   let stale = false;
   let seq = 0;
+  let routeSeq = 0;
+
+  async function refreshRoute() {
+    if (plan.value.kind !== "plan") return;
+    const mine = ++routeSeq;
+    const next = await fetchRouteProcedures(plan.value.plan, selection.value);
+    if (mine === routeSeq) routeSel.value = next;
+  }
 
   function rereadLocal() {
     if (plan.value.kind !== "plan") return;
     const { departure, arrival } = plan.value.plan;
     selection.value = readSelection(departure, arrival);
     stored.value = readPins(departure, arrival);
+    void refreshRoute();
   }
 
   async function loadAirport(airport: PlanAirport, mine: number) {
@@ -175,10 +244,13 @@ export function useChartPins(options: {
     openChart.value = null;
     plan.value = { kind: "loading" };
     states.value = {};
+    routeSeq += 1;
+    routeSel.value = NO_ROUTE_PROCEDURES;
     const result = await loadFlightPlan<{
       departure?: string;
       arrival?: string;
       alternate?: string;
+      route?: string;
     }>().catch(() => null);
     if (mine !== seq) return;
     if (!result || !result.ok) {
@@ -210,7 +282,7 @@ export function useChartPins(options: {
     return plan.value.plan.airports.map((airport) => {
       const state = states.value[airport.role] ?? LOADING;
       const charts = state.kind === "data" ? state.data.charts : [];
-      const auto = autoPins(charts, airport.role, selection.value);
+      const auto = autoPins(charts, airport.role, effective.value);
       return {
         ...airport,
         state,
@@ -219,7 +291,7 @@ export function useChartPins(options: {
         all: sortByCategory(charts),
         unmatched:
           state.kind === "data"
-            ? unmatchedProcedures(charts, airport.role, selection.value)
+            ? unmatchedProcedures(charts, airport.role, effective.value)
             : [],
       };
     });
@@ -263,6 +335,20 @@ export function useChartPins(options: {
     openChart.value = null;
     returnFocus = null;
   }
+
+  /** 钉板上的顺序（不是 data 的机场没有标签，也就不在里面）。 */
+  const pinned = computed(() =>
+    pinSequence(
+      pinboardGroups(groups.value, emptyReason.value, emptyBody.value),
+    ),
+  );
+  provide(CHART_VIEWER_NAV, {
+    airportOf: (chart) =>
+      groups.value.find((g) => g.all.some((c) => c.id === chart.id))?.icao ??
+      null,
+    pinned,
+    open,
+  });
 
   watch(options.active, (on) => {
     if (on && (!loaded || stale)) void load();

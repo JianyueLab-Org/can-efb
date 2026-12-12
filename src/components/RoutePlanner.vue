@@ -159,9 +159,9 @@ async function resolve() {
           }}</span>
           <input
             v-model="departure"
-            class="input font-mono uppercase"
+            class="input font-mono uppercase placeholder:font-sans placeholder:normal-case"
             maxlength="4"
-            placeholder="ZBAA"
+            :placeholder="t('route.example', { value: 'ZBAA' })"
           />
         </label>
         <label class="block">
@@ -170,9 +170,9 @@ async function resolve() {
           }}</span>
           <input
             v-model="arrival"
-            class="input font-mono uppercase"
+            class="input font-mono uppercase placeholder:font-sans placeholder:normal-case"
             maxlength="4"
-            placeholder="ZSSS"
+            :placeholder="t('route.example', { value: 'ZSSS' })"
           />
         </label>
         <label class="block @xs:col-span-2">
@@ -181,8 +181,8 @@ async function resolve() {
           }}</span>
           <input
             v-model="route"
-            class="input font-mono uppercase"
-            placeholder="ELKUR A461 SASAN"
+            class="input font-mono uppercase placeholder:font-sans placeholder:normal-case"
+            :placeholder="t('route.example', { value: 'ELKUR A461 SASAN' })"
           />
         </label>
       </div>

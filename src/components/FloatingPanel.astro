@@ -86,6 +86,15 @@ const handle = handleState(initialSnap(width), {
     </button>
   </div>
 
+  {
+    /*
+      收起时那一条上写的一行（概览：呼号和起降）。内容由页面经
+      `setPanelSummary` 交给 panelController 写进来；不在正文里，因为收起时正文是
+      inert 的，读屏也跳过它。
+    */
+  }
+  <p class="panel-summary" data-panel-summary hidden></p>
+
   <div id="panel-body" class="panel-body" data-panel-body>
     <PageHeader title={title} description={description} />
     <slot />
@@ -103,7 +112,11 @@ const handle = handleState(initialSnap(width), {
 </section>
 
 <script>
-  import { mountPanel, unmountPanel } from "@/lib/panelController";
+  import {
+    mountPanel,
+    resetPanelPage,
+    unmountPanel,
+  } from "@/lib/panelController";
 
   /* 面板在 Frame 岛屿的插槽里。Frame 水合时 Vue 用插槽的 HTML 重建这一段，面板
      元素换成了新的一份：挂在旧元素上的监听器和量尺寸都落在一块脱离文档的节点上
@@ -121,5 +134,8 @@ const handle = handleState(initialSnap(width), {
 
   // ClientRouter 下这段模块只执行一次；首屏和每次换页都会发 astro:page-load。
   document.addEventListener("astro:page-load", mountAfterFrame);
-  document.addEventListener("astro:before-swap", unmountPanel);
+  document.addEventListener("astro:before-swap", () => {
+    unmountPanel();
+    resetPanelPage();
+  });
 </script>

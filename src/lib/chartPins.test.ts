@@ -8,18 +8,23 @@ import {
   isPinned,
   matchesApproach,
   matchesRoute,
+  needsRouteProcedures,
+  NO_ROUTE_PROCEDURES,
   normalizeRunway,
   parseApproachLabel,
   parsePins,
   pinnedCharts,
   pinsKey,
   procedureFix,
+  procedureNames,
   readPins,
   readPlan,
   roleOf,
+  routeProcedures,
   sortByCategory,
   togglePin,
   unmatchedProcedures,
+  withRouteProcedures,
   writePins,
 } from "@/lib/chartPins";
 
@@ -65,6 +70,7 @@ describe("readPlan / roleOf", () => {
     ).toEqual({
       departure: "ZSPD",
       arrival: "ZBAA",
+      route: "",
       airports: [
         { role: "departure", icao: "ZSPD" },
         { role: "arrival", icao: "ZBAA" },
@@ -86,6 +92,90 @@ describe("readPlan / roleOf", () => {
     const plan = readPlan({ departure: "ZSPD", arrival: "ZSPD" })!;
     expect(roleOf(plan, "zspd")).toBe("departure");
     expect(roleOf(plan, "ZBAA")).toBeNull();
+  });
+
+  test("航路串规整成大写、单空格", () => {
+    expect(
+      readPlan({
+        departure: "ZBAA",
+        arrival: "ZSPD",
+        route: " elku9z  ELKUR W40\tDUMET1 ",
+      })?.route,
+    ).toBe("ELKU9Z ELKUR W40 DUMET1");
+  });
+});
+
+describe("航路串里的程序", () => {
+  const procs = [
+    { kind: "sid" as const, name: "ELKU9Z" },
+    { kind: "sid" as const, name: "PIKAS6D" },
+    { kind: "star" as const, name: "DUMET1" },
+    { kind: "approach" as const, name: "I16L" },
+  ];
+  const sids = procedureNames(procs, "sid");
+  const stars = procedureNames(procs, "star");
+  const route = "ELKU9Z ELKUR W40 YQG DUMET DUMET1";
+
+  test("procedureNames 只取那一类", () => {
+    expect([...sids]).toEqual(["ELKU9Z", "PIKAS6D"]);
+    expect([...stars]).toEqual(["DUMET1"]);
+  });
+
+  test("首尾是这个机场真有的 SID / STAR 才算", () => {
+    expect(routeProcedures(route, sids, stars)).toEqual({
+      sid: "ELKU9Z",
+      star: "DUMET1",
+    });
+  });
+
+  test("长得像程序也不算：不在名单里就不是", () => {
+    // BOTP2G 形状像 SID，但起飞机场没有这条。
+    expect(routeProcedures("BOTP2G W40 DUMET", sids, stars)).toEqual({
+      sid: "",
+      star: "",
+    });
+    // 尾巴是 SID 名单里的名字，不是 STAR：不算。
+    expect(routeProcedures("ELKUR W40 PIKAS6D", sids, stars).star).toBe("");
+  });
+
+  test("名单没取到，那一头就是没有", () => {
+    expect(routeProcedures(route, null, stars)).toEqual({
+      sid: "",
+      star: "DUMET1",
+    });
+    expect(routeProcedures("", sids, stars)).toEqual(NO_ROUTE_PROCEDURES);
+  });
+
+  test("选择器里选了的照旧，没选的那头用航路串的", () => {
+    const fromRoute = { sid: "ELKU9Z", star: "DUMET1" };
+    expect(
+      withRouteProcedures({ ...EMPTY_SELECTION, sid: "PIKAS6D" }, fromRoute),
+    ).toEqual({ ...EMPTY_SELECTION, sid: "PIKAS6D", star: "DUMET1" });
+    expect(withRouteProcedures(EMPTY_SELECTION, fromRoute)).toEqual({
+      ...EMPTY_SELECTION,
+      sid: "ELKU9Z",
+      star: "DUMET1",
+    });
+    const both = { ...EMPTY_SELECTION, sid: "A1A", star: "B1B" };
+    expect(withRouteProcedures(both, fromRoute)).toBe(both);
+  });
+
+  test("两头都选了、或没有航路，就不取程序名单", () => {
+    expect(needsRouteProcedures(route, EMPTY_SELECTION)).toBe(true);
+    expect(
+      needsRouteProcedures(route, { ...EMPTY_SELECTION, sid: "X", star: "Y" }),
+    ).toBe(false);
+    expect(needsRouteProcedures("  ", EMPTY_SELECTION)).toBe(false);
+  });
+
+  test("航路串里的 SID 自动钉住匹配的航图；不知道跑道只按程序名", () => {
+    const sel = withRouteProcedures(EMPTY_SELECTION, {
+      sid: "PIKAS6D",
+      star: "",
+    });
+    expect([...autoPins(ZSPD, "departure", sel)].sort((a, b) => a - b)).toEqual(
+      [1, 2, 10, 11],
+    );
   });
 });
 

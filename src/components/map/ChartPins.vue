@@ -45,8 +45,17 @@ const ROLE_LABEL: Record<PinRole, string> = {
 };
 const ROW_LABELS = {
   auto: t("airports.charts.pins.auto"),
-  pin: t("airports.charts.pins.pin"),
+  autoHint: t("airports.charts.pins.autoHint"),
 };
+
+/** 「钉住 ZSPD 机场图（落地）」：读屏听得出是哪个机场的哪一张。 */
+function pinLabel(chart: ChartEntry, icao: string, role: PinRole): string {
+  return t("airports.charts.pins.pinLabel", {
+    icao,
+    chart: chart.name,
+    role: ROLE_LABEL[role],
+  });
+}
 
 const closeButton = ref<HTMLButtonElement | null>(null);
 const sectionRef = ref<HTMLElement | null>(null);
@@ -134,6 +143,10 @@ function onKeydown(event: KeyboardEvent) {
       </div>
 
       <template v-else>
+        <p class="map-chart-pins-legend">
+          <span class="map-pin-auto-dot" aria-hidden="true" />
+          <span>{{ t("airports.charts.pins.autoHint") }}</span>
+        </p>
         <section
           v-for="g in groups"
           :key="g.role"
@@ -228,6 +241,7 @@ function onKeydown(event: KeyboardEvent) {
                 :pinned="true"
                 :auto="g.auto.has(c.id)"
                 :labels="ROW_LABELS"
+                :pin-label="pinLabel(c, g.icao, g.role)"
                 @open="openChart(c)"
                 @toggle="toggle(c, g.auto, g.role)"
               />
@@ -244,6 +258,7 @@ function onKeydown(event: KeyboardEvent) {
                   :pinned="isPinned(c.id, g.auto, stored)"
                   :auto="g.auto.has(c.id)"
                   :labels="ROW_LABELS"
+                  :pin-label="pinLabel(c, g.icao, g.role)"
                   @open="openChart(c)"
                   @toggle="toggle(c, g.auto, g.role)"
                 />

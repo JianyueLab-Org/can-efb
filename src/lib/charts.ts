@@ -318,11 +318,18 @@ export function wrapFocusIndex(
   return null;
 }
 
-export type ViewerShortcut = "zoomIn" | "zoomOut" | "fit";
+export type ViewerShortcut =
+  | "zoomIn"
+  | "zoomOut"
+  | "fit"
+  | "prevChart"
+  | "nextChart"
+  | "night";
 
 /**
- * 查看器的键盘缩放：+ / = 放大，- 缩小，0 整页。带 Ctrl / Cmd / Alt 的不认 ——
- * 那是浏览器自己的页面缩放，两边一起动会缩放两次。
+ * 查看器的键盘：+ / = 放大，- 缩小，0 整页，[ / ] 上一张 / 下一张钉住的航图，n 夜间。
+ * 带 Ctrl / Cmd / Alt 的不认 —— 那是浏览器自己的（页面缩放、前进后退），两边一起动
+ * 会做两遍。
  */
 export function viewerShortcut(
   key: string,
@@ -332,5 +339,41 @@ export function viewerShortcut(
   if (key === "+" || key === "=") return "zoomIn";
   if (key === "-") return "zoomOut";
   if (key === "0") return "fit";
+  if (key === "[") return "prevChart";
+  if (key === "]") return "nextChart";
+  if (key === "n" || key === "N") return "night";
   return null;
+}
+
+// ------------------------------------------------------------------ 夜间
+
+/** 成员明确选过的航图夜间：`"1"` 开、`"0"` 关；没有这个键就跟着站点主题。 */
+export const CHART_NIGHT_KEY = "efb.chartNight";
+
+/**
+ * 航图夜间开不开。明确选过的（包括这个开关跟主题走之前存下的旧值）照旧；没选过时
+ * 深色主题开、浅色主题关。
+ */
+export function chartNight(stored: string | null, darkTheme: boolean): boolean {
+  if (stored === "1") return true;
+  if (stored === "0") return false;
+  return darkTheme;
+}
+
+// ------------------------------------------------------------------ 类别记忆
+
+const CATEGORY_PREFIX = "efb.chartCategory:";
+
+/** 每个机场记住上次看的航图类别。 */
+export function chartCategoryKey(icao: string): string {
+  return `${CATEGORY_PREFIX}${icao.trim().toUpperCase()}`;
+}
+
+/** 上次选的类别这次还有航图就用它，否则第一个非空的。 */
+export function rememberedChip(
+  chips: readonly ChartChip[],
+  stored: string | null,
+): ChartCategory | null {
+  const hit = chips.find((c) => c.category === stored && !c.disabled);
+  return hit ? hit.category : defaultChip(chips);
 }

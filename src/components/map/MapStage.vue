@@ -139,8 +139,21 @@ const props = defineProps<{
     weatherHeavy: string;
     /** 模式条：整条的名字、天气、钉板（机组、管制用 layerLabels）。 */
     mode: { label: string; weather: string; pinboard: string };
-    /** 工具栏：整列的名字、HIGH / LOW、切换那句（带 `{current}`、`{next}`）。 */
-    toolbar: { label: string; high: string; low: string; chartSwitch: string };
+    /**
+     * 工具栏：整列的名字、HIGH / LOW、切换那句（带 `{current}`、`{next}`）、专注航路的
+     * 名字 / 短名字 / 说明、「定位」短名字、图层菜单的分组名。
+     */
+    toolbar: {
+      label: string;
+      high: string;
+      low: string;
+      chartSwitch: string;
+      focus: string;
+      focusShort: string;
+      focusHint: string;
+      locateShort: string;
+      groups: MapToolbarText["groups"];
+    };
     /** 底部钉板。 */
     pinboard: MapPinboardText;
     /** 管制席位详情卡的文案。 */
@@ -306,15 +319,34 @@ function locatePilot() {
     focus.value = { kind: "point", lat: p.latitude!, lon: p.longitude! };
   }
 }
-const noticeLine = notice.notice;
-const failedLayer = notice.failure;
+const noticeLines = notice.notices;
+const failedLayers = notice.failures;
 
 /** 实时和降水的失败挂在模式条上，其余的在工具栏的图层菜单里。 */
-const modeFailure = computed<"live" | "weather" | null>(() =>
-  failedLayer.value === "live" || failedLayer.value === "weather"
-    ? failedLayer.value
-    : null,
+const modeFailures = computed(() =>
+  failedLayers.value.filter(
+    (id): id is "live" | "weather" => id === "live" || id === "weather",
+  ),
 );
+
+/** 视野西北角的读数（RouteMap 的 `corner`），画在左上那一列的末尾。 */
+const cornerNw = ref("");
+
+/** 专注航路（偏好 `routeFocus`）。样式由 RouteMap 按它压淡计划以外的航路网。 */
+const routeFocus = ref(DEFAULT_PREFS.routeFocus);
+
+/**
+ * 打开专注时顺带打开在线管制和天气：飞行中要看的是自己那条线、谁在管、前面有没有
+ * 雨。关掉时不动它们 —— 两颗开关在模式条上亮着，成员看得见、自己能关。
+ */
+function toggleRouteFocus() {
+  routeFocus.value = !routeFocus.value;
+  prefs.routeFocus = routeFocus.value;
+  writePrefs(prefs);
+  if (!routeFocus.value) return;
+  if (!live.showAtc.value) void live.toggleLive("atc");
+  if (!showWeather.value) weather.toggleWeather(true);
+}
 
 const modeState = computed<Record<ModeToggle, boolean>>(() => ({
   traffic: live.showTraffic.value,
@@ -362,11 +394,16 @@ const toolbarText: MapToolbarText = {
   retry: props.t.retry,
   view3d: props.t.view3d,
   locate: props.t.locate,
+  locateShort: props.t.toolbar.locateShort,
   high: props.t.toolbar.high,
   low: props.t.toolbar.low,
   chartHigh: props.t.chartHigh,
   chartLow: props.t.chartLow,
   chartSwitch: props.t.toolbar.chartSwitch,
+  focus: props.t.toolbar.focus,
+  focusShort: props.t.toolbar.focusShort,
+  focusHint: props.t.toolbar.focusHint,
+  groups: props.t.toolbar.groups,
 };
 
 /**
@@ -522,6 +559,7 @@ onMounted(() => {
   const saved = readPrefs();
   Object.assign(prefs, saved);
   pinboardOn.value = saved.pinboard;
+  routeFocus.value = saved.routeFocus;
   chart.restore(saved);
   live.start(saved);
   weather.restore(saved);
@@ -547,6 +585,97 @@ onBeforeUnmount(() => {
     :style="padStyle"
     :aria-label="label"
   >
+    <!--
+      覆盖层排在地图前面：Tab 先走模式条、工具栏、钉板，再到 MapLibre 的缩放和指北针。
+      叠放靠 z-index，不靠先后。
+    -->
+    <div class="map-overlay">
+      <!--
+        「这一层没有数据」/「你没有航行资料库权限」，一层一行。权限那条一旦成立就只剩
+        它（useLayerNotice）。模式条下面居中。
+      -->
+      <div
+        v-if="noticeLines.length || (view3d && profileShown)"
+        class="map-notices"
+      >
+        <p
+          v-for="n in noticeLines"
+          :key="n.layer"
+          class="map-notice glass"
+          :data-notice="n.layer"
+        >
+          {{ n.text }}
+        </p>
+        <!-- 剖面是按巡航高度估算的，不是性能计算，也不含程序高度限制。画出来就要说。 -->
+        <p v-if="view3d && profileShown" class="map-notice glass">
+          {{ t.view3dHint }}
+        </p>
+      </div>
+
+      <div class="map-chrome">
+        <MapModeBar
+          :on="modeState"
+          :atc-count="atcCount"
+          :phone="phone"
+          :list-open="listOpen"
+          :failures="modeFailures"
+          :text="modeText"
+          @toggle="onMode"
+          @retry="onRetry"
+        />
+        <MapToolbar
+          :labels="layerLabels"
+          :on="staticState"
+          :chart="ifrChart"
+          :route-focus="routeFocus"
+          :busy="busy"
+          :failures="failedLayers"
+          :view3d="view3d"
+          :own="ownButton"
+          :phone="phone"
+          :text="toolbarText"
+          @toggle="onToggle"
+          @chart="chart.setChart"
+          @focus="toggleRouteFocus"
+          @retry="onRetry"
+          @view3d="view3d = !view3d"
+          @locate="locateOwn"
+        />
+        <!-- 视野西北角的读数。跟着这一列走，模式条多一行时不被压住。 -->
+        <span v-if="cornerNw" class="map-corner map-corner-nw">{{
+          cornerNw
+        }}</span>
+      </div>
+
+      <MapPinboard
+        v-if="barVisible"
+        :text="t.pinboard"
+        :list-open="listOpen"
+        @list="toggleList"
+        @height="pinboardHeight = $event"
+      />
+
+      <AtcDetails
+        v-if="selected"
+        :station="selected.station"
+        :is-atis="selected.isAtis"
+        :text="t.atc"
+        @close="onSelect(null)"
+      />
+      <PilotDetails
+        v-else-if="selectedPilot"
+        :pilot="selectedPilot"
+        :text="t.pilot"
+        @close="onSelect(null)"
+        @locate="locatePilot"
+      />
+      <ChartPins
+        :open="listOpen"
+        :messages="chartMessages"
+        @close="closeList"
+      />
+    </div>
+
     <!-- `points` 为空也照样渲染：空点集只画底图，不会抛。 -->
     <RouteMap
       v-if="mounted"
@@ -578,6 +707,7 @@ onBeforeUnmount(() => {
       :view3d="view3d"
       :weather="showWeather"
       :weather-bucket="weatherBucket"
+      :route-focus="routeFocus"
       :label="label"
       :failure-text="failureText"
       :firs-label="layerLabels.firs"
@@ -586,81 +716,10 @@ onBeforeUnmount(() => {
       @select="onSelect"
       @view3d="view3d = $event"
       @weather-tile="weather.noteTile($event)"
+      @corner="cornerNw = $event"
     />
     <!-- 水合之前的占位：没有它，首屏这一整块是空的，等 JS 到了才突然出现地图。 -->
     <div v-else class="surface-grid h-full"></div>
-
-    <div class="map-overlay">
-      <!-- 「这一层没有数据」/「你没有航行资料库权限」。模式条下面居中。 -->
-      <p
-        v-if="noticeLine"
-        class="map-notice glass"
-        :data-notice="noticeLine.layer"
-      >
-        {{ noticeLine.text }}
-      </p>
-      <!-- 剖面是按巡航高度估算的，不是性能计算，也不含程序高度限制。画出来就要说。 -->
-      <p v-else-if="view3d && profileShown" class="map-notice glass">
-        {{ t.view3dHint }}
-      </p>
-
-      <div class="map-chrome">
-        <MapModeBar
-          :on="modeState"
-          :atc-count="atcCount"
-          :phone="phone"
-          :list-open="listOpen"
-          :failure="modeFailure"
-          :text="modeText"
-          @toggle="onMode"
-          @retry="onRetry"
-        />
-        <MapToolbar
-          :labels="layerLabels"
-          :on="staticState"
-          :chart="ifrChart"
-          :busy="busy"
-          :failure="failedLayer"
-          :view3d="view3d"
-          :own="ownButton"
-          :phone="phone"
-          :text="toolbarText"
-          @toggle="onToggle"
-          @chart="chart.setChart"
-          @retry="onRetry"
-          @view3d="view3d = !view3d"
-          @locate="locateOwn"
-        />
-      </div>
-
-      <MapPinboard
-        v-if="barVisible"
-        :text="t.pinboard"
-        :list-open="listOpen"
-        @list="toggleList"
-        @height="pinboardHeight = $event"
-      />
-
-      <AtcDetails
-        v-if="selected"
-        :station="selected.station"
-        :is-atis="selected.isAtis"
-        :text="t.atc"
-        @close="onSelect(null)"
-      />
-      <PilotDetails
-        v-else-if="selectedPilot"
-        :pilot="selectedPilot"
-        :text="t.pilot"
-        @close="onSelect(null)"
-        @locate="locatePilot"
-      />
-      <ChartPins
-        :open="listOpen"
-        :messages="chartMessages"
-        @close="closeList"
-      />
-    </div>
 
     <!-- 唯一的查看器。换一张时是同一个实例换 `chart`（它 watch `chart.id` 重载）。 -->
     <ChartViewer

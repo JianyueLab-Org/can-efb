@@ -5,7 +5,10 @@ import {
   AIP_RESTRICTED_CALL,
   CHART_FILE_PATTERN,
   CHART_INDEX_PATTERN,
+  chartCategoryKey,
+  chartNight,
   chartsEmptyBody,
+  rememberedChip,
   viewerShortcut,
   wrapFocusIndex,
   chartChips,
@@ -510,5 +513,56 @@ describe("viewerShortcut", () => {
       expect(viewerShortcut("=", { ...none, [mod]: true })).toBeNull();
       expect(viewerShortcut("0", { ...none, [mod]: true })).toBeNull();
     }
+  });
+});
+
+describe("viewerShortcut：换张和夜间", () => {
+  const none = { ctrlKey: false, metaKey: false, altKey: false };
+
+  test("[ ] 上一张、下一张钉住的航图，n 夜间", () => {
+    expect(viewerShortcut("[", none)).toBe("prevChart");
+    expect(viewerShortcut("]", none)).toBe("nextChart");
+    expect(viewerShortcut("n", none)).toBe("night");
+    expect(viewerShortcut("N", none)).toBe("night");
+  });
+
+  test("Cmd+[ 是浏览器的后退，不认", () => {
+    expect(viewerShortcut("[", { ...none, metaKey: true })).toBeNull();
+    expect(viewerShortcut("n", { ...none, ctrlKey: true })).toBeNull();
+  });
+});
+
+describe("chartNight", () => {
+  test("没明确选过：跟着站点主题", () => {
+    expect(chartNight(null, true)).toBe(true);
+    expect(chartNight(null, false)).toBe(false);
+  });
+
+  test("明确选过的（含跟主题之前存下的旧值）压过主题", () => {
+    expect(chartNight("0", true)).toBe(false);
+    expect(chartNight("1", false)).toBe(true);
+  });
+
+  test("认不出的值当没选过", () => {
+    expect(chartNight("yes", true)).toBe(true);
+  });
+});
+
+describe("rememberedChip", () => {
+  const chips = chartChips([chart(1, "STAR", "a"), chart(2, "TAXI", "b")]);
+
+  test("上次选的这次还有航图就用它", () => {
+    expect(rememberedChip(chips, "TAXI")).toBe("TAXI");
+  });
+
+  test("上次选的这次空了、或者存的是坏值，回到第一个非空的", () => {
+    expect(rememberedChip(chips, "SID")).toBe("STAR");
+    expect(rememberedChip(chips, "taxi")).toBe("STAR");
+    expect(rememberedChip(chips, null)).toBe("STAR");
+  });
+
+  test("键按机场分开、大小写不敏感", () => {
+    expect(chartCategoryKey(" zspd ")).toBe(chartCategoryKey("ZSPD"));
+    expect(chartCategoryKey("ZSPD")).not.toBe(chartCategoryKey("ZBAA"));
   });
 });

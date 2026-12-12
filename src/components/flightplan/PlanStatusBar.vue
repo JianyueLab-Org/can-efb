@@ -40,27 +40,31 @@ const t = createTranslator(props.messages);
     class="flex flex-col gap-3 rounded-card border border-subtle p-4 @sm:flex-row @sm:items-center @sm:justify-between"
   >
     <div v-if="stored" class="min-w-0 text-sm">
+      <!-- 各段之间的空格写成 {{ " " }}：换行缩进会被 Vue 的空白压缩吃掉，读出来是
+           「CES5104ZBAA → ZSPD」。 -->
       <p class="font-semibold text-ink">
-        {{ t("flightplan.status.filed") }}
-        <span class="font-mono">{{ stored.callsign }}</span>
-        <span class="text-muted">
-          {{ stored.departure }} → {{ stored.arrival }}</span
+        {{ t("flightplan.status.filed") }}{{ " "
+        }}<span class="font-mono">{{ stored.callsign }}</span
+        >{{ " "
+        }}<span class="text-muted"
+          >{{ stored.departure }} → {{ stored.arrival }}</span
         >
       </p>
       <p class="mt-0.5 text-xs text-faint">
         {{ t("flightplan.status.updatedAt") }}
-        {{ formatUtc(stored.updatedAt) }}
-        <span v-if="stored.filedFromClient">
-          · {{ t("flightplan.status.fromClient") }}</span
-        >
+        {{ formatUtc(stored.updatedAt)
+        }}<span v-if="stored.filedFromClient">{{
+          ` · ${t("flightplan.status.fromClient")}`
+        }}</span>
       </p>
     </div>
     <p v-else class="text-sm text-muted">{{ t("flightplan.status.none") }}</p>
 
+    <!-- 撤销是次要且不可逆的动作：描边的危险色，不和下面的提交（主按钮）抢眼。 -->
     <button
       v-if="stored"
       type="button"
-      class="btn btn-danger shrink-0"
+      class="btn btn-secondary shrink-0 border-danger text-danger"
       :disabled="disabled"
       @click="emit('delete')"
     >

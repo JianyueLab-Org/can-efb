@@ -12,9 +12,18 @@
  *
  * 缩放：ctrl+滚轮（触控板捏合，浏览器报成带 ctrlKey 的 wheel）、两指捏合、按钮、
  * 键盘 + / - / 0。普通滚轮滚动，拖动平移。缩放先改画布的 CSS 尺寸（立刻有反馈），停 150 ms 再按新倍率重画（变清晰）。
- * 夜间模式是把画布反色再转 180° 色相，颜色编码的色相不变。
+ *
+ * 换张：上面 provide 了 `CHART_VIEWER_NAV`（地图上的 `useChartPins`、机场详情的
+ * `AirportCharts`）时，开着的这张钉住了、且钉住的不止一张，标题栏有上一张 / 下一张，
+ * 键盘 [ / ]，按钉板顺序跨机场循环。标题写机场 ICAO。
+ *
+ * 夜间模式是把画布反色再转 180° 色相（颜色编码的色相不变），再压一点对比度和亮度，
+ * 线条不是满白、底不是纯黑；外框跟着换深色。没明确选过时跟着站点主题（`chartNight`），
+ * 选过的存在 localStorage `efb.chartNight`。键盘 n。
  */
 import {
+  computed,
+  inject,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -24,10 +33,12 @@ import {
 } from "vue";
 import { Icon } from "@jianyuelab-org/can-ui";
 import StateCard from "@/components/ui/StateCard.vue";
+import { CHART_VIEWER_NAV } from "@/components/map/useChartPins";
 import { createTranslator } from "@/lib/i18n";
 import { dbFetch } from "@/lib/naip";
 import { subscribePanelLayout } from "@/lib/mapBus";
 import type { PanelLayout } from "@/lib/panelLayout";
+import { stepPinned } from "@/lib/pinboard";
 import {
   loadPdfJs,
   type PdfDocument,
@@ -36,7 +47,9 @@ import {
 } from "@/lib/pdfjs";
 import {
   anchoredScroll,
+  CHART_NIGHT_KEY,
   chartFilePath,
+  chartNight,
   clampPage,
   errorCodeOf,
   fileFailure,
@@ -66,14 +79,16 @@ type ViewerState =
   | { kind: "ready" }
   | { kind: FileFailure };
 
-const NIGHT_KEY = "efb.chartNight";
-
-function readNight(): boolean {
+function storedNight(): string | null {
   try {
-    return localStorage.getItem(NIGHT_KEY) === "1";
+    return localStorage.getItem(CHART_NIGHT_KEY);
   } catch {
-    return false;
+    return null;
   }
+}
+
+function darkTheme(): boolean {
+  return document.documentElement.classList.contains("dark");
 }
 
 const state = ref<ViewerState>({ kind: "loading" });
@@ -82,7 +97,7 @@ const pageCount = ref(0);
 const page = ref(1);
 const zoom = ref(1);
 const rotation = ref<Rotation>(0);
-const night = ref(readNight());
+const night = ref(chartNight(storedNight(), darkTheme()));
 const cssSize = ref({ width: 0, height: 0 });
 const placement = ref<ViewerPlacement>({ mode: "overlay" });
 
@@ -99,14 +114,46 @@ let lastLayout: PanelLayout | null = null;
 let unsubscribeLayout: (() => void) | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let opener: HTMLElement | null = null;
+let themeObserver: MutationObserver | null = null;
 
-watch(night, (on) => {
+/** 明确选一次：存下来，之后不再跟着主题。 */
+function toggleNight() {
+  night.value = !night.value;
   try {
-    localStorage.setItem(NIGHT_KEY, on ? "1" : "0");
+    localStorage.setItem(CHART_NIGHT_KEY, night.value ? "1" : "0");
   } catch {
     // 存不下也不中断，本次照样生效。
   }
-});
+}
+
+/** 没明确选过时，换了站点主题就跟着换。 */
+function followTheme() {
+  if (storedNight() === null) night.value = darkTheme();
+}
+
+/* ------------------------------------------------------------ 换张 */
+
+const nav = inject(CHART_VIEWER_NAV, null);
+const icao = computed(() => nav?.airportOf(props.chart) ?? null);
+/** 「ZSPD 机场图」：对话框 / 区域的名字。 */
+const viewerLabel = computed(() =>
+  icao.value ? `${icao.value} ${props.chart.name}` : props.chart.name,
+);
+const canStep = computed(
+  () =>
+    nav !== null && stepPinned(nav.pinned.value, props.chart.id, 1) !== null,
+);
+
+function stepChart(direction: 1 | -1) {
+  if (!nav) return;
+  const target = stepPinned(nav.pinned.value, props.chart.id, direction);
+  if (target) nav.open(target.chart);
+}
+
+/** 「放大（+）」：按钮的 title 带上快捷键。 */
+function withKey(label: string, key: string): string {
+  return `${label} (${key})`;
+}
 
 /* ------------------------------------------------------------ 位置 */
 
@@ -401,9 +448,14 @@ function onKey(event: KeyboardEvent) {
     emit("close");
   } else {
     const action = viewerShortcut(event.key, event);
+    if (!action) return;
+    event.preventDefault();
     if (action === "zoomIn") setZoom(stepZoom(zoom.value, 1));
     else if (action === "zoomOut") setZoom(stepZoom(zoom.value, -1));
     else if (action === "fit") fit();
+    else if (action === "prevChart") stepChart(-1);
+    else if (action === "nextChart") stepChart(1);
+    else toggleNight();
   }
 }
 
@@ -433,6 +485,11 @@ onMounted(() => {
       ? document.activeElement
       : null;
   document.addEventListener("focusin", keepFocusInside);
+  themeObserver = new MutationObserver(followTheme);
+  themeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
   root.value?.focus();
   void open();
 });
@@ -446,6 +503,7 @@ onBeforeUnmount(() => {
   if (opener?.isConnected) opener.focus();
   opener = null;
   resizeObserver?.disconnect();
+  themeObserver?.disconnect();
   if (renderTimer) clearTimeout(renderTimer);
   void closeDocument();
 });
@@ -456,11 +514,12 @@ onBeforeUnmount(() => {
     <div
       ref="root"
       class="chart-viewer"
-      :class="
+      :class="[
         placement.mode === 'overlay'
           ? 'chart-viewer-overlay'
-          : 'chart-viewer-beside glass'
-      "
+          : 'chart-viewer-beside glass',
+        night ? 'is-night dark' : '',
+      ]"
       :style="
         placement.mode === 'beside'
           ? { left: `${placement.left}px` }
@@ -468,25 +527,57 @@ onBeforeUnmount(() => {
       "
       :role="placement.mode === 'overlay' ? 'dialog' : 'region'"
       :aria-modal="placement.mode === 'overlay' ? 'true' : undefined"
-      :aria-label="chart.name"
+      :aria-label="viewerLabel"
       tabindex="-1"
       @keydown="onKey"
     >
       <header class="chart-viewer-bar">
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm font-semibold text-ink">
+            <template v-if="icao">
+              <span class="font-mono">{{ icao }}</span>
+              <span class="text-faint" aria-hidden="true"> · </span>
+            </template>
             {{ chart.name }}
           </p>
-          <p class="font-mono text-xs text-muted">
+          <p class="truncate font-mono text-xs text-muted">
             {{ chart.category
             }}<template v-if="chart.page"> · {{ chart.page }}</template>
           </p>
+        </div>
+        <div
+          v-if="canStep"
+          class="chart-viewer-step"
+          role="group"
+          :aria-label="t('airports.charts.viewer.pinnedCharts')"
+        >
+          <button
+            type="button"
+            class="btn btn-ghost chart-viewer-icon"
+            :aria-label="t('airports.charts.viewer.prevChart')"
+            :title="withKey(t('airports.charts.viewer.prevChart'), '[')"
+            aria-keyshortcuts="["
+            @click="stepChart(-1)"
+          >
+            <Icon name="arrowLeft" class="size-4" />
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost chart-viewer-icon"
+            :aria-label="t('airports.charts.viewer.nextChart')"
+            :title="withKey(t('airports.charts.viewer.nextChart'), ']')"
+            aria-keyshortcuts="]"
+            @click="stepChart(1)"
+          >
+            <Icon name="arrowRight" class="size-4" />
+          </button>
         </div>
         <button
           type="button"
           class="btn btn-ghost chart-viewer-icon"
           :aria-label="t('airports.charts.viewer.close')"
-          :title="t('airports.charts.viewer.close')"
+          :title="withKey(t('airports.charts.viewer.close'), 'Esc')"
+          aria-keyshortcuts="Escape"
           @click="emit('close')"
         >
           <Icon name="xMark" class="size-5" />
@@ -503,12 +594,13 @@ onBeforeUnmount(() => {
           class="btn btn-ghost chart-viewer-icon"
           :disabled="state.kind !== 'ready'"
           :aria-label="t('airports.charts.viewer.zoomOut')"
-          :title="t('airports.charts.viewer.zoomOut')"
+          :title="withKey(t('airports.charts.viewer.zoomOut'), '-')"
+          aria-keyshortcuts="-"
           @click="setZoom(stepZoom(zoom, -1))"
         >
           <Icon name="minus" class="size-4" />
         </button>
-        <span class="w-12 text-center font-mono text-xs text-muted">
+        <span class="chart-viewer-zoom font-mono text-xs text-muted">
           {{ Math.round(zoom * 100) }}%
         </span>
         <button
@@ -516,7 +608,8 @@ onBeforeUnmount(() => {
           class="btn btn-ghost chart-viewer-icon"
           :disabled="state.kind !== 'ready'"
           :aria-label="t('airports.charts.viewer.zoomIn')"
-          :title="t('airports.charts.viewer.zoomIn')"
+          :title="withKey(t('airports.charts.viewer.zoomIn'), '+')"
+          aria-keyshortcuts="+"
           @click="setZoom(stepZoom(zoom, 1))"
         >
           <Icon name="plus" class="size-4" />
@@ -526,7 +619,8 @@ onBeforeUnmount(() => {
           class="btn btn-ghost chart-viewer-icon"
           :disabled="state.kind !== 'ready'"
           :aria-label="t('airports.charts.viewer.fit')"
-          :title="t('airports.charts.viewer.fit')"
+          :title="withKey(t('airports.charts.viewer.fit'), '0')"
+          aria-keyshortcuts="0"
           @click="fit"
         >
           <Icon name="viewfinderCircle" class="size-4" />
@@ -546,12 +640,12 @@ onBeforeUnmount(() => {
           class="btn btn-ghost chart-viewer-icon"
           :aria-pressed="night"
           :aria-label="t('airports.charts.viewer.night')"
-          :title="t('airports.charts.viewer.night')"
-          @click="night = !night"
+          :title="withKey(t('airports.charts.viewer.night'), 'N')"
+          aria-keyshortcuts="N"
+          @click="toggleNight"
         >
-          <Icon :name="night ? 'sun' : 'moon'" class="size-4" />
+          <Icon name="moon" class="size-4" />
         </button>
-
         <template v-if="pageCount > 1">
           <span class="flex-1" aria-hidden="true" />
           <button
@@ -564,7 +658,10 @@ onBeforeUnmount(() => {
           >
             <Icon name="chevronLeft" class="size-4" />
           </button>
-          <span class="font-mono text-xs text-muted" aria-live="polite">
+          <span
+            class="chart-viewer-page font-mono text-xs text-muted"
+            aria-live="polite"
+          >
             {{
               t("airports.charts.viewer.page", {
                 page: String(page),

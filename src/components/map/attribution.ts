@@ -14,6 +14,12 @@ import { WEATHER_ATTRIBUTION } from "@/lib/weather";
  * 仍是全文，许可要求的署名没有少。
  */
 const EXPANDED_MIN_PX = 768;
+/**
+ * 降水开着时的门槛。模式条那一行多一条图例（约 10rem），署名多一行「Weather ©
+ * OpenWeather」：1440 宽的屏上配 standard 面板，可见区约 950 px，图例正好压在署名
+ * 开头。这两样加起来约 1000 px，留一点余量。
+ */
+const EXPANDED_WITH_WEATHER_MIN_PX = 1080;
 
 export function createAttribution(
   getMap: () => MapLibreMap | null,
@@ -78,7 +84,11 @@ export function createAttribution(
     map
       .getContainer()
       .querySelector(".maplibregl-ctrl-attrib.maplibregl-compact")
-      ?.classList.toggle("maplibregl-compact-show", width >= EXPANDED_MIN_PX);
+      ?.classList.toggle(
+        "maplibregl-compact-show",
+        width >=
+          (source().weather ? EXPANDED_WITH_WEATHER_MIN_PX : EXPANDED_MIN_PX),
+      );
   }
 
   return { apply, fit };

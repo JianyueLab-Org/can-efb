@@ -28,6 +28,11 @@ import { loadFlightPlan } from "@/lib/planStore";
 import { createTranslator } from "@/lib/i18n";
 import { showPlanOnMap } from "@/lib/mapBus";
 import {
+  collapsePanel,
+  onPanelUserToggle,
+  setPanelSummary,
+} from "@/lib/panelController";
+import {
   EMPTY_SELECTION,
   PROCEDURES_CHANGED_EVENT,
   readSelection,
@@ -151,8 +156,13 @@ const weather = computed(() =>
  * 呼叫哪个频率」是一句话能答完的问题，去图上找一个点、再读它旁边的小字是绕远。
  * 地图那一层管的是"在哪"，这一层管的是"呼谁"。
  *
- * 不轮询：仪表盘是打开时看一眼的页面，而地图那块常驻组件已经在每 30 秒刷新。
- * 这里再起一个定时器，等于同一份数据在同一个标签页里被取两遍。
+ * **每 60 秒重取一次，标签页藏起来时停。** 概览常常一直开着，只取一次的名单过半小时
+ * 就是一份旧名单，而它看起来和新的一模一样 —— 所以标题旁写着「更新于 HH:MMZ」，并
+ * 给一个手动刷新。和地图的实时那一层共用 `fetchDatafeed`（5 秒内的结果复用，路上的
+ * 那一次共用），不会把同一份数据多取一遍。
+ *
+ * 重取失败时**留着上一份并说出来**：名单带着它的时间，「更新于 08:12Z · 刷新失败」是
+ * 真话；换成「没有管制员在线」就是假话。从来没取到过才是 `error`。
  *
  * ## 按机场归堆、按席位顺序排，这两条都来自 can-radar
  *
@@ -165,50 +175,99 @@ const weather = computed(() =>
  * 区域各自成堆；堆内按放行→地面→塔台→进近→区域排，也就是一架飞机依次要叫的那个
  * 顺序，于是这份列表读起来本身就是一条流程。
  */
-const groups = ref<StationGroup[]>([]);
-const atis = ref<DatafeedController[]>([]);
-const atcLoading = ref(true);
+interface AtcSnapshot {
+  groups: StationGroup[];
+  atis: DatafeedController[];
+  /**
+   * 取数那一刻的时间，给"上席多久"和「更新于」用。
+   *
+   * **存下来而不是在模板里调 `Date.now()`** —— 模板里每次重渲染都会重算，而 Vue 无
+   * 从知道那个值变了，于是显示的时长会在某些重渲染后跳、另一些不跳。取一次，跟着这
+   * 批数据走。
+   */
+  at: number;
+}
+const ATC_REFRESH_MS = 60_000;
+
 /**
- * datafeed 没取到。和飞行计划那份 `RequestState` 同一个判断：以前失败退回空列
- * 表，于是这一段写着「当前没有管制员在线」—— 同样是把失败画成了「没有」，而人
- * 会照着它决定不去叫放行。
+ * datafeed 没取到是 `error`，和飞行计划那份同一个判断：以前失败退回空列表，于是这一
+ * 段写着「当前没有管制员在线」—— 把失败画成了「没有」，而人会照着它决定不去叫放行。
  */
-const atcFailed = ref(false);
-/**
- * 取数那一刻的时间，给"上席多久"用。
- *
- * **存下来而不是在模板里调 `Date.now()`** —— 模板里每次重渲染都会重算，而 Vue 无
- * 从知道那个值变了，于是显示的时长会在某些重渲染后跳、另一些不跳。取一次，跟着这
- * 批数据走。
- */
-const fetchedAt = ref(Date.now());
+const atc = ref<RequestState<AtcSnapshot>>(LOADING);
+const atcData = computed(() =>
+  atc.value.kind === "data" ? atc.value.data : null,
+);
+const groups = computed(() => atcData.value?.groups ?? []);
+const atis = computed(() => atcData.value?.atis ?? []);
+const fetchedAt = computed(() => atcData.value?.at ?? Date.now());
+/** 有名单时的那次重取正在路上（手动刷新的按钮转圈）。 */
+const atcRefreshing = ref(false);
+/** 有名单时重取失败：名单留着，旁边说一句。 */
+const atcRefreshFailed = ref(false);
 
 /** 席位总数，标题右边那个数 —— 归堆之后不能再数堆数。 */
 const controllerCount = computed(() =>
   groups.value.reduce((n, g) => n + g.stations.length, 0),
 );
 
+/** `08:12Z`。datafeed 的时间是 UTC，这里也写 UTC。 */
+const updatedAt = computed(() => {
+  if (!atcData.value) return "";
+  const d = new Date(atcData.value.at);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${hh}:${mm}Z`;
+});
+
 async function loadControllers() {
-  // 重试时先回到载入中，而不是停在失败那句上——否则按下重试按钮之后屏幕上什么
-  // 都没变，人会怀疑是不是没按上。
-  atcLoading.value = true;
+  if (atcRefreshing.value) return;
+  const had = atc.value.kind === "data";
+  // 没有名单时（首次、或上次失败后重试）回到载入中，而不是停在失败那句上——否则按
+  // 下重试之后屏幕上什么都没变，人会怀疑是不是没按上。有名单时不清掉它。
+  if (!had) atc.value = LOADING;
+  atcRefreshing.value = true;
   try {
     const feed = await fetchDatafeed();
-    groups.value = groupControllers(onlineControllers(feed));
-    // ATIS 单独一份，不混进上面 —— 见 datafeed.ts 里 onlineAtis 的注释。
-    atis.value = onlineAtis(feed);
-    fetchedAt.value = Date.now();
-    atcFailed.value = false;
+    atc.value = {
+      kind: "data",
+      data: {
+        groups: groupControllers(onlineControllers(feed)),
+        // ATIS 单独一份，不混进上面 —— 见 datafeed.ts 里 onlineAtis 的注释。
+        atis: onlineAtis(feed),
+        at: Date.now(),
+      },
+    };
+    atcRefreshFailed.value = false;
   } catch (error) {
     // 失败只在这一段里说，不在飞行计划上面压一条红条 —— 实时数据源连不上和这
-    // 一页的其余部分无关。但要说出来，见 atcFailed。
-    console.error("[efb] 在线管制加载失败:", error);
-    groups.value = [];
-    atis.value = [];
-    atcFailed.value = true;
+    // 一页的其余部分无关。但要说出来，见 atc。
+    console.error("[efb] failed to load online controllers:", error);
+    if (atc.value.kind === "data") atcRefreshFailed.value = true;
+    else atc.value = { kind: "error", status: 0 };
   } finally {
-    atcLoading.value = false;
+    atcRefreshing.value = false;
   }
+}
+
+let atcTimer: ReturnType<typeof setInterval> | null = null;
+function startAtcTimer() {
+  if (atcTimer === null) {
+    atcTimer = setInterval(() => void loadControllers(), ATC_REFRESH_MS);
+  }
+}
+function stopAtcTimer() {
+  if (atcTimer !== null) clearInterval(atcTimer);
+  atcTimer = null;
+}
+/** 藏起来时停；回来时名单若已超过一个周期，先补取一次再接着计时。 */
+function onVisibility() {
+  if (document.hidden) {
+    stopAtcTimer();
+    return;
+  }
+  const at = atcData.value?.at ?? 0;
+  if (Date.now() - at >= ATC_REFRESH_MS) void loadControllers();
+  startAtcTimer();
 }
 
 /**
@@ -257,7 +316,7 @@ const arrivalSummary = computed(() =>
  * 之后 ATIS 上线了卡片就换成 ATIS；下线了、又还没取过 METAR，这里补取。
  */
 watch(
-  () => [filed.value, atcLoading.value, atis.value] as const,
+  () => [filed.value, atc.value.kind === "loading", atis.value] as const,
   ([plan, loading]) => {
     if (!plan || loading) return;
     for (const icao of [plan.departure, plan.arrival]) {
@@ -268,16 +327,61 @@ watch(
   },
 );
 
+/**
+ * 有已提交的计划时，概览打开就是**地图加钉板**：面板收起（桌面和平板收成一条，手机落
+ * 到 72px 那一档），收起的那一条写着呼号和起降，状态一眼还看得见。
+ *
+ * 只在**读到了**计划时收。没有计划、读失败都不收 —— 失败时收起来，人看到的是一张没
+ * 画航路的地图，和「没有计划」分不出来（见 AGENTS.md「别把失败画成没有」）。
+ *
+ * 成员自己把它展开，这份计划在这个会话里就一直开着：sessionStorage 记下展开时那份计
+ * 划的 `updatedAt`。交、撤（`efb:plan-changed`）或在别处改过，`updatedAt` 就换了，
+ * 下一次打开概览照旧收起。自己再收起就把记号清掉。
+ */
+const PANEL_EXPANDED_KEY = "efb.dashboardExpandedPlan";
+
+function rememberExpanded(collapsed: boolean) {
+  const p = filed.value;
+  if (!p) return;
+  try {
+    if (collapsed) sessionStorage.removeItem(PANEL_EXPANDED_KEY);
+    else sessionStorage.setItem(PANEL_EXPANDED_KEY, p.updatedAt);
+  } catch {
+    // 锁死的浏览器里 sessionStorage 会抛：这次会话就不记，下次打开照旧收起。
+  }
+}
+
+function expandedByMember(p: Plan): boolean {
+  try {
+    return sessionStorage.getItem(PANEL_EXPANDED_KEY) === p.updatedAt;
+  } catch {
+    return false;
+  }
+}
+
+watch(filed, (p) => {
+  setPanelSummary(p ? `${p.callsign} ${p.departure} → ${p.arrival}` : null);
+  if (p && !expandedByMember(p)) collapsePanel();
+});
+
+let stopPanelToggle: (() => void) | null = null;
+
 onMounted(() => {
   window.addEventListener(PROCEDURES_CHANGED_EVENT, onSelectionChanged);
   window.addEventListener("storage", onSelectionChanged);
   showPlanOnMap();
   void loadPlan();
   void loadControllers();
+  document.addEventListener("visibilitychange", onVisibility);
+  if (!document.hidden) startAtcTimer();
+  stopPanelToggle = onPanelUserToggle(rememberExpanded);
 });
 onBeforeUnmount(() => {
   window.removeEventListener(PROCEDURES_CHANGED_EVENT, onSelectionChanged);
   window.removeEventListener("storage", onSelectionChanged);
+  document.removeEventListener("visibilitychange", onVisibility);
+  stopAtcTimer();
+  stopPanelToggle?.();
 });
 </script>
 
@@ -470,28 +574,55 @@ onBeforeUnmount(() => {
 
     <!-- 在线管制。频率是这一段存在的理由：「谁在线、我该呼叫哪个频率」。 -->
     <PanelSection :title="t('dashboard.atc.title')">
-      <template v-if="!atcLoading && !atcFailed" #actions>
-        <span class="text-xs text-muted">{{
-          t("dashboard.atc.count", { count: String(controllerCount) })
-        }}</span>
+      <template v-if="atcData" #actions>
+        <span class="flex items-center gap-2 text-xs text-muted">
+          <span>{{
+            t("dashboard.atc.count", { count: String(controllerCount) })
+          }}</span>
+          <span aria-hidden="true">·</span>
+          <span class="tabular-nums">{{
+            t("dashboard.atc.updated", { time: updatedAt })
+          }}</span>
+          <button
+            type="button"
+            class="icon-button -my-1 size-7"
+            :aria-label="t('dashboard.atc.refresh')"
+            :title="t('dashboard.atc.refresh')"
+            :disabled="atcRefreshing"
+            @click="loadControllers"
+          >
+            <Icon
+              name="arrowPath"
+              class="size-4"
+              :class="{ 'atc-spin': atcRefreshing }"
+            />
+          </button>
+        </span>
       </template>
 
       <StateCard
-        v-if="atcLoading"
+        v-if="atc.kind === 'loading'"
         kind="loading"
         :title="t('dashboard.atc.loading')"
         compact
       />
       <StateCard
-        v-else-if="atcFailed"
+        v-else-if="atc.kind !== 'data'"
         kind="error"
         :title="t('dashboard.atc.failed')"
         :retry-label="t('common.retry')"
         compact
         @retry="loadControllers"
       />
+      <p
+        v-if="atcData && atcRefreshFailed"
+        class="mb-3 text-xs text-danger"
+        role="status"
+      >
+        {{ t("dashboard.atc.refreshFailed", { time: updatedAt }) }}
+      </p>
       <StateCard
-        v-else-if="!groups.length"
+        v-if="atcData && !groups.length"
         kind="empty"
         :title="t('dashboard.atc.none')"
         compact
@@ -500,7 +631,7 @@ onBeforeUnmount(() => {
         一堆一个小节：场面席位归到机场四字码下面，进近和区域各自成堆。
         堆内的顺序是"该按这个次序联系"，不是字母序 —— 见 loadControllers 上面。
       -->
-      <div v-else class="space-y-3">
+      <div v-else-if="atcData" class="space-y-3">
         <div v-for="g in groups" :key="g.code">
           <p
             class="mb-1 font-mono text-xs font-semibold tracking-wide text-muted"
@@ -588,3 +719,20 @@ onBeforeUnmount(() => {
     </PanelSection>
   </div>
 </template>
+
+<style scoped>
+.atc-spin {
+  animation: atc-spin 0.9s linear infinite;
+}
+@keyframes atc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atc-spin {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+</style>

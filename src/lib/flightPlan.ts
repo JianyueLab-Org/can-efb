@@ -77,3 +77,106 @@ export function fillPlan(target: Plan, source: Partial<Plan>): void {
     if (typeof value === "string") target[key] = value;
   }
 }
+
+/**
+ * 草稿和已提交计划之间不同的一格。`field` 是 `flightplan.fields.*` 的键；时分两格合
+ * 成一格（`enroute`、`fuel`），值写成 `HH:MM`。`filed` / `draft` 是规范化之后的值，
+ * 空串＝没填。
+ */
+export interface PlanChange {
+  field: PlanDiffField;
+  filed: string;
+  draft: string;
+}
+
+export type PlanDiffField =
+  | "callsign"
+  | "departure"
+  | "arrival"
+  | "alternate"
+  | "route"
+  | "aircraft"
+  | "cruisingAltitude"
+  | "departureTime"
+  | "flightRules"
+  | "cruiseTas"
+  | "enroute"
+  | "fuel"
+  | "remarks";
+
+/**
+ * 表单里这几格显示成大写（`uppercase`），can-api 收下时也按大写存 —— `ces5104` 和
+ * `CES5104` 是同一份计划，不能报成「不同」。
+ */
+const UPPER: Partial<Record<keyof Plan, true>> = {
+  callsign: true,
+  aircraft: true,
+  departure: true,
+  arrival: true,
+  alternate: true,
+  cruisingAltitude: true,
+  route: true,
+};
+
+/** 去掉首尾空白、把连续空白并成一个；大写字段再转大写。 */
+function normalise(plan: Plan, key: keyof Plan): string {
+  const value = plan[key].trim().replace(/\s+/g, " ");
+  return UPPER[key] ? value.toUpperCase() : value;
+}
+
+function clock(plan: Plan, hours: keyof Plan, minutes: keyof Plan): string {
+  const h = normalise(plan, hours);
+  const m = normalise(plan, minutes);
+  return h || m ? `${h}:${m}` : "";
+}
+
+/** 横幅里的顺序：先是认人认航班的几格（呼号、机场），最后才是备注。 */
+const SINGLE: readonly (keyof Plan & PlanDiffField)[] = [
+  "callsign",
+  "departure",
+  "arrival",
+  "alternate",
+  "route",
+  "aircraft",
+  "cruisingAltitude",
+  "departureTime",
+  "flightRules",
+  "cruiseTas",
+];
+
+/**
+ * 草稿（表单）和已提交的计划哪几格不同。
+ *
+ * SimBrief 导入、航路生成、手改都只改表单；不比一下，表单里是 CES5303 ZSPD→ZGGG
+ * 而网上挂着的是 CES5104 ZBAA→ZSPD，界面上看不出来。空数组＝两份一样。
+ */
+export function planDiff(filed: Plan, draft: Plan): PlanChange[] {
+  const changes: PlanChange[] = [];
+  for (const field of SINGLE) {
+    const a = normalise(filed, field);
+    const b = normalise(draft, field);
+    if (a !== b) changes.push({ field, filed: a, draft: b });
+  }
+  for (const [field, hours, minutes] of [
+    ["enroute", "hoursEnroute", "minutesEnroute"],
+    ["fuel", "fuelHours", "fuelMinutes"],
+  ] as const) {
+    const a = clock(filed, hours, minutes);
+    const b = clock(draft, hours, minutes);
+    if (a !== b) changes.push({ field, filed: a, draft: b });
+  }
+  const a = normalise(filed, "remarks");
+  const b = normalise(draft, "remarks");
+  if (a !== b) changes.push({ field: "remarks", filed: a, draft: b });
+  return changes;
+}
+
+/** 换了呼号或机场：交上去就不是「改一改」，而是**换掉**网上那份计划。 */
+export function replacesFiled(changes: readonly PlanChange[]): boolean {
+  return changes.some(
+    (c) =>
+      c.field === "callsign" ||
+      c.field === "departure" ||
+      c.field === "arrival",
+  );
+}

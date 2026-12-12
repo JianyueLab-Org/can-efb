@@ -9,7 +9,9 @@ defineProps<{
   pinned: boolean;
   /** 计划和程序选择自动挑中的。 */
   auto: boolean;
-  labels: { auto: string; pin: string };
+  labels: { auto: string; autoHint: string };
+  /** 钉住按钮的名字，带机场和角色：「钉住 ZSPD 机场图（落地）」。 */
+  pinLabel: string;
 }>();
 const emit = defineEmits<{ open: []; toggle: [] }>();
 </script>
@@ -30,13 +32,16 @@ const emit = defineEmits<{ open: []; toggle: [] }>();
           class="mt-0.5 flex items-center gap-2 text-xs text-muted"
         >
           <span v-if="chart.page" class="font-mono">{{ chart.page }}</span>
-          <span v-if="auto" class="badge">{{ labels.auto }}</span>
+          <span v-if="auto" class="badge" :title="labels.autoHint">
+            <span class="map-pin-auto-dot" aria-hidden="true" />
+            {{ labels.auto }}
+          </span>
         </span>
       </span>
     </button>
     <ChartPinButton
       :pinned="pinned"
-      :label="`${labels.pin} ${chart.name}`"
+      :label="pinLabel"
       @toggle="emit('toggle')"
     />
   </li>
