@@ -794,6 +794,12 @@
   letter-spacing: 0.02em;
   gap: 0;
 }
+/* 航图三选一：和工具栏同一列，间距跟着工具栏。 */
+.map-tool-charts {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
 /* 图层按钮上的警示点：有一层没取到，菜单关着也看得见。 */
 .map-tool-alert {
   position: absolute;

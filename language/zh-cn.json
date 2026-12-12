@@ -430,7 +430,8 @@
       },
       "chart": {
         "high": "IFR 高空",
-        "low": "IFR 低空"
+        "low": "IFR 低空",
+        "vfr": "VFR 目视"
       },
       "weather": {
         "light": "小雨",
@@ -445,7 +446,8 @@
         "label": "地图工具",
         "high": "HIGH",
         "low": "LOW",
-        "chartSwitch": "{current}，点按切换到{next}",
+        "vfr": "VFR",
+        "chart": "航图",
         "focus": "专注航路",
         "focusShort": "专注",
         "focusHint": "专注航路：淡化计划以外的航路和航路点，并打开在线管制和天气",

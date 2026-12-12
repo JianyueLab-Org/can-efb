@@ -24,3 +24,28 @@ export function nextTabIndex(
       return null;
   }
 }
+
+/**
+ * WAI-ARIA 单选组的键盘算术。和标签页不同，单选组四个方向键都认：工具栏是竖着的
+ * 一列，上下是自然方向，左右照规范也要能换。
+ */
+export function nextRadioIndex(
+  key: string,
+  current: number,
+  length: number,
+): number | null {
+  switch (key) {
+    case "ArrowDown":
+    case "ArrowRight":
+      return (current + 1) % length;
+    case "ArrowUp":
+    case "ArrowLeft":
+      return (current - 1 + length) % length;
+    case "Home":
+      return 0;
+    case "End":
+      return length - 1;
+    default:
+      return null;
+  }
+}

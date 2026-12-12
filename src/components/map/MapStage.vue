@@ -13,7 +13,7 @@
  * - `useWeatherLayer` 降水瓦片：开关、偏好、刷新、失败
  * - `useChartPins`    本次飞行的钉住航图，这里建一份，provide 给钉板和列表
  * - `MapModeBar.vue`  左上的模式条：机组、管制、天气、钉板
- * - `MapToolbar.vue`  模式条下面一列：IFR 高 / 低空、图层、3D、定位到我
+ * - `MapToolbar.vue`  模式条下面一列：航图（HIGH / LOW / VFR）、图层、3D、定位到我
  * - `MapPinboard.vue` 底部的钉板，平板和桌面上、钉板开着时
  * - `ChartPins.vue`   全部航图列表：钉板的列表按钮、手机上的钉板按钮打开
  * - `ChartViewer.vue` 唯一的航图查看器，按 `openChart` 渲染
@@ -131,23 +131,25 @@ const props = defineProps<{
     view3dHint: string;
     /** 点中大洋航迹时小窗里的两行标签。 */
     oceanic: OceanicPopupText;
-    /** IFR 高空 / 低空两张航图的全名。 */
+    /** 三张航图的全名。 */
     chartHigh: string;
     chartLow: string;
+    chartVfr: string;
     /** 降水图例两端：小雨、大雨。 */
     weatherLight: string;
     weatherHeavy: string;
     /** 模式条：整条的名字、天气、钉板（机组、管制用 layerLabels）。 */
     mode: { label: string; weather: string; pinboard: string };
     /**
-     * 工具栏：整列的名字、HIGH / LOW、切换那句（带 `{current}`、`{next}`）、专注航路的
+     * 工具栏：整列的名字、HIGH / LOW / VFR、航图那一组的名字、专注航路的
      * 名字 / 短名字 / 说明、「定位」短名字、图层菜单的分组名。
      */
     toolbar: {
       label: string;
       high: string;
       low: string;
-      chartSwitch: string;
+      vfr: string;
+      chart: string;
       focus: string;
       focusShort: string;
       focusHint: string;
@@ -292,7 +294,7 @@ const {
   oceanic,
   airspaces,
 } = chart;
-const ifrChart = chart.chart;
+const enrouteChart = chart.chart;
 const { ground, groundAttribution } = groundLayer;
 const {
   traffic,
@@ -400,7 +402,9 @@ const toolbarText: MapToolbarText = {
   low: props.t.toolbar.low,
   chartHigh: props.t.chartHigh,
   chartLow: props.t.chartLow,
-  chartSwitch: props.t.toolbar.chartSwitch,
+  vfr: props.t.toolbar.vfr,
+  chart: props.t.toolbar.chart,
+  chartVfr: props.t.chartVfr,
   focus: props.t.toolbar.focus,
   focusShort: props.t.toolbar.focusShort,
   focusHint: props.t.toolbar.focusHint,
@@ -627,7 +631,7 @@ onBeforeUnmount(() => {
         <MapToolbar
           :labels="layerLabels"
           :on="staticState"
-          :chart="ifrChart"
+          :chart="enrouteChart"
           :route-focus="routeFocus"
           :busy="busy"
           :failures="failedLayers"

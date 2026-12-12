@@ -430,7 +430,8 @@
       },
       "chart": {
         "high": "IFR High",
-        "low": "IFR Low"
+        "low": "IFR Low",
+        "vfr": "VFR"
       },
       "weather": {
         "light": "弱い雨",
@@ -445,7 +446,8 @@
         "label": "地図ツール",
         "high": "HIGH",
         "low": "LOW",
-        "chartSwitch": "{current}（{next} に切り替え）",
+        "vfr": "VFR",
+        "chart": "チャート",
         "focus": "ルート集中表示",
         "focusShort": "集中",
         "focusHint": "ルート集中表示：計画外の航空路とウェイポイントを薄くし、オンライン管制と天気を表示します",
