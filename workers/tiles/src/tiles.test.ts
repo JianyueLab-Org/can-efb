@@ -94,6 +94,17 @@ describe("handleTile", () => {
     expect(reads.length).toBe(before);
   });
 
+  test("只差查询串的两个请求共用一个缓存条目", async () => {
+    const { bucket, reads } = fakeBucket(dem);
+    const { cache, store } = fakeCache();
+    await run("/dem@20261212/1/1/0?a=1", bucket, cache);
+    const before = reads.length;
+    const res = await run("/dem@20261212/1/1/0?b=2", bucket, cache);
+    expect(res.status).toBe(200);
+    expect(reads.length).toBe(before);
+    expect([...store.keys()]).toEqual([`${BASE}/dem@20261212/1/1/0`]);
+  });
+
   test("对象先不在、上传之后同一请求回 200", async () => {
     const objects: Record<string, Uint8Array> = {};
     const { bucket } = fakeBucket(objects);

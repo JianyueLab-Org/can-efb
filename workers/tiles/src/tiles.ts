@@ -114,10 +114,12 @@ export async function handleTile(
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
   }
-  const cacheKey = new Request(request.url, { method: "GET" });
+  // 键只取源和路径：查询串不影响瓦片，带上它等于让任何人用 `?x=` 绕过缓存。
+  const url = new URL(request.url);
+  const cacheKey = new Request(url.origin + url.pathname, { method: "GET" });
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
-  const res = await tileResponse(new URL(request.url), bucket);
+  const res = await tileResponse(url, bucket);
   if (res.status === 200 || res.status === 404) {
     waitUntil(cache.put(cacheKey, res.clone()));
   }
