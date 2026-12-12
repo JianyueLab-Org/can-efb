@@ -411,7 +411,8 @@
         "ctr": "CTR",
         "app": "APP",
         "restricted": "Restricted",
-        "oceanic": "Oceanic tracks"
+        "oceanic": "Oceanic tracks",
+        "ground": "Ground map"
       },
       "failure": {
         "init": "The map failed to start. Reload the page; if it still fails, send us the console error.",

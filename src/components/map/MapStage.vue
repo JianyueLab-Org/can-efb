@@ -115,7 +115,9 @@ const props = defineProps<{
   /** 航图列表和查看器要的那几本词典（AppLayout 挑好）。 */
   chartMessages: Record<string, unknown>;
   /** 十个图层开关的文案，已翻译。降水的那个名字在 `t.mode.weather`。 */
-  layerLabels: Record<Exclude<LayerToggle, "weather">, string>;
+  layerLabels: Record<Exclude<LayerToggle, "weather"> | "ground", string>;
+  /** VFR 地面瓦片的版本（`VFR_TILES_VERSION`），空串是没配。 */
+  vfrTiles: string;
   /** 图层相关的几句话，已翻译。`planOnMap` 带 `{from}` / `{to}`，`layerFailed` 带 `{layer}`。 */
   t: {
     denied: string;
@@ -295,6 +297,23 @@ const {
   airspaces,
 } = chart;
 const enrouteChart = chart.chart;
+
+/** 地面底图重取的次数，RouteMap 盯着它。 */
+const groundReload = ref(0);
+
+/** 地面瓦片没取到：只在 VFR 图上挂，换走就清掉。 */
+function onGroundTile(ok: boolean) {
+  if (!ok && enrouteChart.value === "vfr") notice.noteFailure("ground");
+}
+
+function retryGround() {
+  notice.clearFailure("ground");
+  groundReload.value++;
+}
+
+watch(enrouteChart, (c) => {
+  if (c !== "vfr") notice.clearFailure("ground");
+});
 const { ground, groundAttribution } = groundLayer;
 const {
   traffic,
@@ -521,6 +540,7 @@ function onMode(id: ModeToggle) {
 function onRetry(id: LayerId) {
   if (id === "live") void live.refreshLive();
   else if (id === "weather") weather.retry();
+  else if (id === "ground") retryGround();
   else chart.retry(id);
 }
 
@@ -717,6 +737,10 @@ onBeforeUnmount(() => {
       :label="label"
       :failure-text="failureText"
       :firs-label="layerLabels.firs"
+      :chart="enrouteChart"
+      :vfr-tiles="vfrTiles"
+      :ground-reload="groundReload"
+      @ground-tile="onGroundTile"
       class="h-full"
       @viewport="onViewport"
       @select="onSelect"

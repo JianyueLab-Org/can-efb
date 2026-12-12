@@ -56,7 +56,7 @@ export interface MapToolbarText {
 }
 
 const props = defineProps<{
-  labels: Record<ChartLayerToggle, string>;
+  labels: Record<ChartLayerToggle | "ground", string>;
   on: Record<ChartLayerToggle, boolean>;
   /** 当前航图：管航路、航路点和禁区一族画哪些。 */
   chart: EnrouteChart;
@@ -96,10 +96,10 @@ const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
 const flyout = ref<HTMLElement | null>(null);
 
-/** 静态那几层里没取到的。 */
+/** 图层菜单那一侧没取到的：静态几层，加 VFR 的地面底图。 */
 const staticFailures = computed(() =>
   props.failures.filter(
-    (f): f is ChartLayerToggle => f !== "live" && f !== "weather",
+    (f): f is ChartLayerToggle | "ground" => f !== "live" && f !== "weather",
   ),
 );
 

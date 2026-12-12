@@ -45,7 +45,9 @@ import {
   setWorkerUrl,
   type GeoJSONSource,
   type LngLatLike,
+  type RasterDEMTileSource,
   type RasterTileSource,
+  type VectorTileSource,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { prefersReducedMotion } from "@jianyuelab-org/can-ui/motion";
@@ -65,8 +67,16 @@ import {
   EXTRUDE,
   EXTRUSION_LAYERS,
   themedProperties,
+  VFR_LAYER_IDS,
   type Theme,
 } from "@/lib/chartStyle";
+import {
+  VFR_DEM_SOURCE,
+  VFR_GROUND_SOURCE,
+  isVfrTileFailure,
+  vfrTileUrl,
+} from "@/lib/vfrGround";
+import type { EnrouteChart } from "@/lib/enrouteChart";
 import { metersPerPixel, routeProfile, trafficColumns } from "@/lib/extrude";
 import { registerChartIcons } from "@/lib/chartIcons";
 import { addAtcImage } from "@/components/map/atcTagImage";
@@ -131,6 +141,8 @@ const emit = defineEmits<{
   view3d: [boolean];
   /** 一张降水瓦片的结果。见 `useWeatherLayer` 的 `noteTile`。 */
   weatherTile: [outcome: WeatherTileOutcome];
+  /** 地面底图（VFR）的一张瓦片没取到。 */
+  groundTile: [ok: boolean];
   /**
    * 视野西北角的读数。它画在 `MapStage` 左上那一列控件里（工具栏下面），跟着控件的
    * 高度走；绝对定位在地图上时，模式条多一行（提示、图例）就把它压在底下。
@@ -340,6 +352,12 @@ const props = defineProps<{
   weather?: boolean;
   /** 降水瓦片的时间桶（`lib/weather.ts` 的 `weatherBucket`），变了就换瓦片地址。 */
   weatherBucket?: number;
+  /** 当前航图。VFR 时打开地面底图（`VFR_LAYER_IDS`）。 */
+  chart?: EnrouteChart;
+  /** VFR 瓦片版本（八位日期，SSR 的 `VFR_TILES_VERSION`）；空串是没配。 */
+  vfrTiles?: string;
+  /** 每加一次，地面两个 source 重取瓦片（图层菜单里的「重试」）。 */
+  groundReload?: number;
   /** 专注航路：计划以外的航路网压淡（`chartStyle.ts` 的 `StyleOptions`）。 */
   routeFocus?: boolean;
   label: string;
@@ -403,6 +421,7 @@ const attribution = createAttribution(
     firsLabel: props.firsLabel,
     extra: props.extraAttribution ?? [],
     weather: Boolean(props.weather),
+    vfr: props.chart === "vfr",
   }),
   () =>
     map && props.padding
@@ -700,6 +719,27 @@ function syncTilt() {
   emit("view3d", tilted);
 }
 
+/** 航图开关：VFR 时地面底图可见。写 `visibility`，不经 `applyStyle`。 */
+function applyChart() {
+  if (!map || !styleReady) return;
+  const visibility = props.chart === "vfr" ? "visible" : "none";
+  for (const id of VFR_LAYER_IDS) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility);
+  }
+}
+
+/** 重试：两个地面 source 换上同一个地址，MapLibre 重取视野里的瓦片。 */
+function reloadGround() {
+  if (!map) return;
+  const { origin, version } = vfrTiles();
+  (map.getSource(VFR_GROUND_SOURCE) as VectorTileSource | undefined)?.setTiles([
+    vfrTileUrl("ground", version, origin),
+  ]);
+  (map.getSource(VFR_DEM_SOURCE) as RasterDEMTileSource | undefined)?.setTiles([
+    vfrTileUrl("dem", version, origin),
+  ]);
+}
+
 /** 降水 source 此刻用的时间桶；`null` 是样式里那条不带 `?t=` 的初始地址。 */
 let appliedWeatherBucket: number | null = null;
 
@@ -739,6 +779,11 @@ function applyView3d() {
   });
 }
 
+/** 地面瓦片的地址参数：站点 origin（worker 里要绝对地址）和版本。 */
+function vfrTiles() {
+  return { origin: window.location.origin, version: props.vfrTiles ?? "" };
+}
+
 onMounted(() => {
   // 这一条以前是静默 return，而它正是「有容器、没 canvas」那个现象的唯一出口 ——
   // MapLibre 的 canvas 在构造函数里同步创建，所以没有 canvas 就意味着构造没执行。
@@ -772,7 +817,7 @@ onMounted(() => {
     map = new MapLibreMap({
       container: container.value,
       // 手写 style，不指向任何瓦片服务 —— 见文件顶上。内容在 `lib/chartStyle.ts`。
-      style: buildStyle(theme()),
+      style: buildStyle(theme(), [], [], { vfrTiles: vfrTiles() }),
       center: [110, 34],
       zoom: 3,
       // 内建的那个关掉，换成下面手动加的一个 —— 要的是自己那行字（VATSpy 的
@@ -818,6 +863,8 @@ onMounted(() => {
         emit("weatherTile", { ok: false, code }),
       );
     }
+    if (isVfrTileFailure(event as { sourceId?: unknown; error?: unknown }))
+      emit("groundTile", false);
   });
 
   // 降水瓦片取到了。和上面的失败一起算「整层挂了」没有。
@@ -868,6 +915,7 @@ onMounted(() => {
     // applyStyle 被闸挡掉了，这里补上。
     applyStyle();
     applyWeather();
+    applyChart();
     if (props.padding) camera.setPadding(props.padding);
     render();
     updateCorners();
@@ -963,6 +1011,16 @@ watch(
 
 /* 降水：到了新的十分钟时间桶，换瓦片地址。 */
 watch(() => props.weatherBucket, applyWeather);
+
+/* 航图：VFR 时地面底图可见，署名里加 OSM 和 Copernicus。 */
+watch(
+  () => props.chart,
+  () => {
+    applyChart();
+    attribution.apply();
+  },
+);
+watch(() => props.groundReload, reloadGround);
 
 /* 计划高亮只改样式（见 applyStyle）。`useRouteLayer` 只在点亮的那组键真变了时才换
    对象，所以按引用比。 */

@@ -5,6 +5,7 @@
 import { AttributionControl, type Map as MapLibreMap } from "maplibre-gl";
 import { escapeHtml } from "@/lib/mapText";
 import { WEATHER_ATTRIBUTION } from "@/lib/weather";
+import { VFR_ATTRIBUTION } from "@/lib/vfrGround";
 
 /**
  * 可见区窄于这个宽度时署名收成「i」按钮。
@@ -23,7 +24,12 @@ const EXPANDED_WITH_WEATHER_MIN_PX = 1080;
 
 export function createAttribution(
   getMap: () => MapLibreMap | null,
-  source: () => { firsLabel: string; extra: string[]; weather: boolean },
+  source: () => {
+    firsLabel: string;
+    extra: string[];
+    weather: boolean;
+    vfr: boolean;
+  },
   /** 地图可见区的宽度（容器减去左右内边距）。还不知道时是 null。 */
   visibleWidth: () => number | null,
 ) {
@@ -48,14 +54,15 @@ export function createAttribution(
       map.removeControl(control);
       control = null;
     }
-    const { firsLabel, extra, weather } = source();
+    const { firsLabel, extra, weather, vfr } = source();
     /* 随数据来的那几行**当纯文本**：`customAttribution` 按 HTML 渲染，而这些串来自
        can-db 的地面数据，不是我们写的 —— 原样拼进去等于让数据往页面里插标签。 */
     const lines = extra.filter(Boolean).map(escapeHtml);
-    // OpenWeather 那一行只在降水层开着时挂。它是我们写的串，按 HTML 进。
-    const head = weather
-      ? [baseAttribution(firsLabel), WEATHER_ATTRIBUTION]
-      : [baseAttribution(firsLabel)];
+    // OpenWeather 那一行只在降水层开着时挂，OSM 和 Copernicus 只在 VFR 图上挂。都是我们
+    // 写的串，按 HTML 进。
+    const head = [baseAttribution(firsLabel)];
+    if (weather) head.push(WEATHER_ATTRIBUTION);
+    if (vfr) head.push(VFR_ATTRIBUTION);
     control = new AttributionControl({
       compact: true,
       customAttribution: [...head, ...lines].join(" · "),

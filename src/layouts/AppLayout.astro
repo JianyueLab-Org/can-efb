@@ -25,7 +25,7 @@ import { originsFromEnv } from "@jianyuelab-org/can-ui/sites";
 import { getLocale, getMessages, useTranslations } from "@/lib/i18n";
 import { buildNav } from "@/lib/nav";
 import { toFrameUser } from "@/lib/session";
-import { signInUrl } from "@/lib/config";
+import { signInUrl, vfrTilesVersion } from "@/lib/config";
 import type { PanelWidth } from "@/lib/panelLayout";
 
 interface Props {
@@ -110,6 +110,7 @@ const user = toFrameUser(Astro.locals.user);
         label={t("route.map.label")}
         cid={Astro.locals.user.username}
         aipAccess={Astro.locals.user.aipAccess}
+        vfrTiles={vfrTilesVersion()}
         chartMessages={{
           common: { loading: t("common.loading"), retry: t("common.retry") },
           airports: {
@@ -232,6 +233,7 @@ const user = toFrameUser(Astro.locals.user);
           app: t("map.layers.app"),
           restricted: t("map.layers.restricted"),
           oceanic: t("map.layers.oceanic"),
+          ground: t("map.layers.ground"),
         }}
         client:load
         transition:persist

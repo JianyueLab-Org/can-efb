@@ -20,7 +20,8 @@ export type LayerId =
   | "restricted"
   | "oceanic"
   | "live"
-  | "weather";
+  | "weather"
+  | "ground";
 
 /**
  * 取自 can-db、会被 aipAccess 拒掉的那几层。`live`（can-fsd 的 datafeed）和

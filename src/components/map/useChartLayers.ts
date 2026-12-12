@@ -68,7 +68,7 @@ export interface Viewport {
   zoom: number;
 }
 
-export type ChartLayerToggle = Exclude<LayerId, "live" | "weather">;
+export type ChartLayerToggle = Exclude<LayerId, "live" | "weather" | "ground">;
 /**
  * 图层菜单里的十一个开关。实时那两层各一个，但失败时算同一次取数（`live`）；降水归
  * `useWeatherLayer`。
