@@ -91,7 +91,7 @@ spec:
             # scripts/build-vfr-tiles/upload.sh 传新版本，再改这里。空串是还没有数据：VFR 图照常出，
             # 地面底图挂失败提示。
             - name: VFR_TILES_VERSION
-              value: ""
+              value: "20261213"
           # 探的是 /healthz，不是 /。`/` 在这个站上会先问一次 can-api 再 302，
           # 拿它当探活等于每 10 秒给上游加一次白流量，而且会把上游的抖动放大成
           # 自己的 Pod 重启。详见 src/pages/healthz.ts。
