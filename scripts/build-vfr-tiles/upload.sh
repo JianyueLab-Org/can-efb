@@ -67,12 +67,12 @@ for f in "${FILES[@]}"; do
   local_size=$(stat -c %s "$SRC/$f")
   remote_size=$(jq -r --arg n "$f" '.[] | select(.Name == $n) | .Size' <<<"$remote")
   if [ "$local_size" = "$remote_size" ]; then
-    echo "核对 $f：$local_size 字节，一致"
+    echo "核对 ${f}：${local_size} 字节，一致"
   else
-    echo "核对 $f：本地 $local_size，远端 ${remote_size:-（不在）}，不一致" >&2
+    echo "核对 ${f}：本地 ${local_size}，远端 ${remote_size:-（不在）}，不一致" >&2
     bad=1
   fi
 done
 [ "$bad" = 0 ] || exit 1
 
-echo "完成：can-efb-tiles/$VERSION/。下一步改 deploy/k8s.yaml 的 VFR_TILES_VERSION=$VERSION。"
+echo "完成：can-efb-tiles/${VERSION}/。下一步改 deploy/k8s.yaml 的 VFR_TILES_VERSION=${VERSION}。"
