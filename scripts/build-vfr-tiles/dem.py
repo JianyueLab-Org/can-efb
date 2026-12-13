@@ -126,6 +126,7 @@ def main():
     west, south, east, north = map(float, sys.argv[2:6])
     out = Path(sys.argv[6])
 
+    work.mkdir(parents=True, exist_ok=True)
     paths = download(work, glo90_names(work, west, south, east, north))
     vrt = str(work / "dem.vrt")
     gdal.BuildVRT(vrt, paths)
