@@ -10,8 +10,10 @@ EPSG:3857、z9 分辨率、和 z9 瓦片网格对齐的 GeoTIFF，建平均值�
 """
 
 import math
+import shutil
 import sqlite3
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -25,6 +27,26 @@ MAX_ZOOM = 9
 TILE = 256
 EARTH = 2 * math.pi * 6378137
 NODATA = -32768.0
+# 连接和每次读都最多等这么久（秒）；超时、断线按次数重试，间隔递增。
+TIMEOUT = 60
+ATTEMPTS = 5
+
+
+def fetch(url, dest):
+    """把 url 写进 dest。超时、断线、提前断开、HTTP 错误都是 OSError，最多试 ATTEMPTS 次。"""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=TIMEOUT) as resp, open(dest, "wb") as f:
+                shutil.copyfileobj(resp, f, 1 << 20)
+                expected = resp.headers.get("Content-Length")
+                if expected is not None and f.tell() != int(expected):
+                    raise ConnectionError(f"got {f.tell()} of {expected} bytes")
+            return
+        except OSError as e:
+            if attempt == ATTEMPTS:
+                raise
+            print(f"  retry {attempt}/{ATTEMPTS - 1} {url}: {e}", flush=True)
+            time.sleep(5 * attempt)
 
 
 def tile_bounds(z, x0, y0, x1, y1):
@@ -45,9 +67,10 @@ def lonlat_to_tile(lon, lat, z):
     return min(max(x, 0), n - 1), min(max(y, 0), n - 1)
 
 
-def glo90_names(west, south, east, north):
-    with urllib.request.urlopen(f"{BUCKET}/tileList.txt") as resp:
-        names = resp.read().decode().split()
+def glo90_names(work, west, south, east, north):
+    listing = work / "tileList.txt"
+    fetch(f"{BUCKET}/tileList.txt", listing)
+    names = listing.read_text().split()
     picked = []
     for name in names:
         # Copernicus_DSM_COG_30_N31_00_E121_00_DEM：左下角纬度、经度。
@@ -69,7 +92,7 @@ def download(work, names):
             print(f"[{i + 1}/{len(names)}] {name}", flush=True)
             # 先写 .part 再改名：中断的运行不会留下被下次跳过的截断文件。
             part = path.with_name(path.name + ".part")
-            urllib.request.urlretrieve(f"{BUCKET}/{name}/{name}.tif", part)
+            fetch(f"{BUCKET}/{name}/{name}.tif", part)
             part.rename(path)
         paths.append(str(path))
     return paths
@@ -103,7 +126,8 @@ def main():
     west, south, east, north = map(float, sys.argv[2:6])
     out = Path(sys.argv[6])
 
-    paths = download(work, glo90_names(west, south, east, north))
+    work.mkdir(parents=True, exist_ok=True)
+    paths = download(work, glo90_names(work, west, south, east, north))
     vrt = str(work / "dem.vrt")
     gdal.BuildVRT(vrt, paths)
 
