@@ -398,8 +398,7 @@
     },
     "map": {
       "emptyLayer": {
-        "navaids": "The aeronautical database has no navaid data.",
-        "generic": "The aeronautical database has no data for this layer."
+        "navaids": "The aeronautical database has no navaid data."
       },
       "layers": {
         "airways": "Airways",
