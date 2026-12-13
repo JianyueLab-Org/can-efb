@@ -122,7 +122,6 @@ const props = defineProps<{
   t: {
     denied: string;
     emptyNavaids: string;
-    emptyGeneric: string;
     planOnMap: string;
     layersMenu: string;
     layerFailed: string;
@@ -202,7 +201,6 @@ const chart = useChartLayers({
   aip,
   text: {
     emptyNavaids: props.t.emptyNavaids,
-    emptyGeneric: props.t.emptyGeneric,
   },
   onAirwaysChange: route.refreshHighlight,
 });

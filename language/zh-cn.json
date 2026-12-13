@@ -398,8 +398,7 @@
     },
     "map": {
       "emptyLayer": {
-        "navaids": "航行资料库里没有导航台数据。",
-        "generic": "这一层在航行资料库里没有数据。"
+        "navaids": "航行资料库里没有导航台数据。"
       },
       "layers": {
         "airways": "航路",

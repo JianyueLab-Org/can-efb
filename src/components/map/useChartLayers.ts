@@ -91,7 +91,7 @@ export interface ChartLayerOptions {
   prefs: LayerPrefs;
   /** 见 `AipGeneration`。 */
   aip: AipGeneration;
-  text: { emptyNavaids: string; emptyGeneric: string };
+  text: { emptyNavaids: string };
   /** 航路网换了 —— 开、关、取回来、失败。计划高亮要跟着重算。 */
   onAirwaysChange: () => void;
 }
@@ -394,8 +394,6 @@ export function useChartLayers(options: ChartLayerOptions) {
   let restrictedPending = 0;
 
   const airspaces = shallowRef<FeatureCollection | null>(null);
-  /** 合成前有几块（禁区一族按航图筛之前）。筛空了不算「没有数据」。 */
-  let airspaceRaw = 0;
 
   const layerBusy = ref(false);
 
@@ -651,11 +649,8 @@ export function useChartLayers(options: ChartLayerOptions) {
     if (showApp.value && controlledCache) {
       parts.push(...onlyParents(controlledCache, "APP"));
     }
-    airspaceRaw = parts.length;
     if (showRestricted.value) {
-      const all = restrictedBlocks.values();
-      airspaceRaw += all.length;
-      parts.push(...airspacesOnChart(all, chart.value));
+      parts.push(...airspacesOnChart(restrictedBlocks.values(), chart.value));
     }
 
     airspaces.value = parts.length ? toAirspacePolygons(parts).features : null;
@@ -672,14 +667,6 @@ export function useChartLayers(options: ChartLayerOptions) {
     if (flag.value) {
       flag.value = false;
       composeAirspaces();
-      // 三层都关掉了才撤提示 —— 还开着一层就说明那句话仍然在描述屏幕上的情况。
-      if (
-        !airspaces.value?.features.length &&
-        !showCtr.value &&
-        !showApp.value
-      ) {
-        if (!showRestricted.value) notice.clearNotice("airspace");
-      }
       return;
     }
     if (notice.isDeniedThisSession()) return;
@@ -691,13 +678,6 @@ export function useChartLayers(options: ChartLayerOptions) {
       flag.value = true;
       notice.clearFailure(which);
       composeAirspaces();
-      // 三层共用一个要素集合，所以空不空要看合成之后的结果，不看单独哪一族。禁区一块
-      // 都还没取（缩放在门槛以下）时不算空 —— 那不是「这一带没有」。
-      const known = showCtr.value || showApp.value || restrictedBlocks.loaded();
-      if (airspaces.value?.features.length) notice.clearNotice("airspace");
-      else if (known && !airspaceRaw) {
-        notice.setNotice("airspace", text.emptyGeneric);
-      }
     } catch (error) {
       if (isDenied(error)) notice.noteDenied();
       else notice.noteFailure(which);
@@ -747,8 +727,6 @@ export function useChartLayers(options: ChartLayerOptions) {
       // 取的途中被关掉了：不许把图层写回来。
       if (!showOceanic.value) return;
       oceanic.value = tracks;
-      if (tracks.features.length) notice.clearNotice("oceanic");
-      else notice.setNotice("oceanic", text.emptyGeneric);
     } catch (error) {
       if (gen !== aip.gen || !oceanicGen.isCurrent(token)) return;
       if (isDenied(error)) notice.noteDenied();
@@ -770,7 +748,6 @@ export function useChartLayers(options: ChartLayerOptions) {
     if (!on) {
       showOceanic.value = false;
       oceanic.value = null;
-      notice.clearNotice("oceanic");
       return;
     }
     if (notice.isDeniedThisSession()) return;
