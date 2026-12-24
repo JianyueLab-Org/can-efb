@@ -25,12 +25,17 @@ function stub(respond: () => Response): void {
   }) as typeof fetch;
 }
 
-function context(path: string, query = "", method = "GET"): APIContext {
+function context(
+  path: string,
+  query = "",
+  method = "GET",
+  session = "member",
+): APIContext {
   const url = new URL(`http://internal.test/${path}${query}`);
   return {
     request: new Request(url, {
       method,
-      headers: { cookie: "can_session=member" },
+      headers: { cookie: `can_session=${session}` },
     }),
     url,
     params: { path },
@@ -50,12 +55,13 @@ describe("can-api proxy", () => {
     stub(() =>
       Response.json({ icao: "TAAA" }, { headers: { "set-cookie": "a=b" } }),
     );
-    await canApi(context("metar", "?icao=TAAA&x=1"));
+    const first = await canApi(context("metar", "?icao=TAAA&x=1"));
     const second = await canApi(context("metar", "?x=2&icao=TAAA"));
     expect(calls).toHaveLength(1);
     expect(calls[0].headers.has("cookie")).toBe(false);
     expect(calls[0].url.search).toBe("?icao=TAAA");
     expect(await second.json()).toEqual({ icao: "TAAA" });
+    expect(first.headers.getSetCookie()).toEqual([]);
     expect(second.headers.getSetCookie()).toEqual([]);
   });
 
@@ -102,6 +108,16 @@ describe("can-db proxy", () => {
     expect(calls[0].headers.get("cookie")).toBe("can_session=member");
     expect(response.headers.get("cache-control")).toBe("private, max-age=600");
     expect(response.headers.get("vary")).toBe("cookie");
+  });
+
+  test("another session is asked for separately and gets its own answer", async () => {
+    stub(() => Response.json(["restricted"]));
+    await canDb(context("aip/airways"));
+    stub(() => Response.json(["open"]));
+    const other = await canDb(context("aip/airways", "", "GET", "other"));
+    expect(calls).toHaveLength(2);
+    expect(calls[1].headers.get("cookie")).toBe("can_session=other");
+    expect(await other.json()).toEqual(["open"]);
   });
 
   test("a refusal gets no cache header", async () => {
