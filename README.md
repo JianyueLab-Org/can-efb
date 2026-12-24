@@ -7,8 +7,7 @@ Astro SSR + Vue 岛屿 + Tailwind v4，和 can-web / can-dev / can-radar 同一�
 
 已经接上 can-api 和 can-db：**概览、飞行计划（含 SimBrief 导入）、气象、航路
 展开、航图、设置、机场**都是真数据。**没有占位页面**：航图是机场详情里的一个页签
-（NAIP 终端航图 PDF，带钉板和阅读器，权限走 can-db）；性能、检查单、日志三页删掉
-了，不是占着。
+（NAIP 终端航图 PDF，带钉板和阅读器，权限走 can-db）。性能、检查单、飞行日志没有做。
 
 > **本地跑起来会看到 302。** 整站要登录，而登录态是 can-api 签在
 > `.ceruleanavi.net` 上的 cookie，`localhost` 上拿不到，所以每个页面都会跳到主站
@@ -19,6 +18,7 @@ Astro SSR + Vue 岛屿 + Tailwind v4，和 can-web / can-dev / can-radar 同一�
 
 ```bash
 bun install
+cp .env.example .env
 bun run dev        # http://localhost:4324
 ```
 
@@ -31,7 +31,8 @@ bun run dev        # http://localhost:4324
 | `bun run check:pages` | can-ui 登记的本站路由都在 `src/pages` 下 |
 | `bun run format`      | prettier 格式化                          |
 
-本地跑 `dev` / `preview` 时把 origin 一起给上，否则浏览器发出的写请求一律 403：
+`.env` 里的 `PUBLIC_ORIGIN` 是本地地址，少了它浏览器发出的写请求一律 403。`preview`
+用的是 `build` 时写进产物的值；构建时没有 `.env` 就在命令前给上：
 
 ```bash
 PUBLIC_ORIGIN=http://localhost:4324 bun run preview

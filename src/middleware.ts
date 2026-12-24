@@ -7,7 +7,7 @@ import { isPublicRoute } from "@/server/publicRoute";
  * 每个请求先问一次 can-api「你是谁」，答案放进 `Astro.locals.user`。
  *
  * **这个站整站都要登录，404 页和 `isUnguarded` 列出的路径例外**，所以没有
- * PROTECTED_PREFIXES 这样一份清单：航图、计划、日志全是「这名飞行员自己的」。
+ * PROTECTED_PREFIXES 这样一份清单：航图、计划、设置全是「这名飞行员自己的」。
  * 将来真要开一个公开页，得在 `isPublicRoute` 里显式开口子，而不是默认就开着。
  * 404 不渲染地图。
  *

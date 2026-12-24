@@ -18,8 +18,8 @@ Tailwind v4，Bun 装包。开发端口 **4324**（4321 can-web、4322 can-dev�
 写好了。改动照常在本仓库提交并推到自己的 upstream，**推完再**去根仓库移动那个
 commit 指针 —— 根仓库只记录指针，指向一个没推过的 SHA 会让别人克隆出坏掉的树。
 
-**已经接上 can-api**（会话、飞行计划读/交/撤 + SimBrief 导入、飞行统计、METAR、
-航路展开）**和 can-db**（机场、航图、航路网、导航台、空域、Grid MORA），加上 can-fsd 的
+**已经接上 can-api**（会话、飞行计划读/交/撤 + SimBrief 导入、METAR、航路展开、降水
+瓦片、通知）**和 can-db**（机场、航图、航路网、导航台、空域、Grid MORA），加上 can-fsd 的
 实时 datafeed（在线管制、在线航班、自己那架飞机）。
 
 和 can-dev / can-radar 一样，这个站**一行数据库凭据都不该有**，而且比它们更进
@@ -209,6 +209,10 @@ can-ui 的 `NotFound`。
 
 只给成功的响应加：给 401 或 502 加缓存，等于让一次权限变更或一次上游抖动被记住十分
 钟。这和 can-radar 给 METAR 补五分钟是同一条思路 —— 上游没说，而我们知道它多久变。
+
+**`metar` 和 `route` 在反代里缓存五分钟**（`server/responseCache.ts`）。`deploy/k8s.yaml`
+跑两个副本，进程内的缓存每个 Pod 各有一份：同一个问题每个 Pod 各问上游一次。降水瓦片和
+`/health` 的缓存同样按 Pod 算。
 
 **降水瓦片有自己的一条反代**：`pages/api/v1/weather/precipitation/[z]/[x]/[y].ts`
 → can-api 同一路径。只接 GET，z 0..6、x/y 按 `lib/weather.ts` 的 `parseTile` 校验，
@@ -1052,10 +1056,11 @@ bun run check:i18n   # 查 t("…") 的键在不在词典里，以及四本词�
 bun run check:style  # 两套主题的地图样式过 MapLibre 校验器
 bun run check:pages  # can-ui 的 SITE_PAGES 里登记的本站路由都在 src/pages 下（CI 一步）
 bun run build
-PUBLIC_ORIGIN=http://localhost:4324 bun run preview   # 预览构建产物，前缀别省
+PUBLIC_ORIGIN=http://localhost:4324 bun run preview   # 预览构建产物；构建时有 .env 可以省前缀
 ```
 
-**这个站有测试，都在 `src/lib/*.test.ts`、`src/server/*.test.ts` 和 `workers/tiles/src/*.test.ts`**（`bun test`，
+**这个站有测试，都在 `src/lib/*.test.ts`、`src/server/*.test.ts`、`src/components/map/*.test.ts`
+和 `workers/tiles/src/*.test.ts`**（`bun test`，
 零新依赖，只多一个 `@types/bun` 让 `astro check` 认得 `bun:test`）。第一个是
 `src/lib/atc.test.ts`，下面拿它说明判据。
 
@@ -1096,7 +1101,11 @@ PUBLIC_ORIGIN=http://localhost:4324 bun run preview   # 预览构建产物，前
 键在英文、繁体、日文页面上显示中文。中文用户看不到，没人会报。这道闸让它在提交前
 就红。多出来的键也报：那多半是改键名时漏改了一本。
 
-**预览构建产物时 `PUBLIC_ORIGIN` 不能省。** 写操作要比对 Origin 头，比对的
+**本地开发先 `cp .env.example .env`。** Astro 只把 `.env` 里 `PUBLIC_` 开头的变量交给
+代码（`import.meta.env`），构建时写进产物；`CAN_API_ORIGIN` 这类不带前缀的名字只从进程
+环境变量读。
+
+**`PUBLIC_ORIGIN` 不能省。** 写操作要比对 Origin 头，比对的
 对象是 `lib/config.ts` 里的 `origin()`，它兜底成 `https://efb.ceruleanavi.net` ——
 在 localhost 上预览而不覆盖它，浏览器发出的每一个 POST / DELETE 都会被本站的反
 代挡成 **403**。命令行写请求同样必须携带与 `PUBLIC_ORIGIN` 完全匹配的 Origin

@@ -25,7 +25,7 @@ interface NavLinkSpec {
   phoneTab?: boolean;
 }
 
-/** 航图没有页面（版权数据）；按站查 METAR 的气象页删了，起降两地的 METAR 在概览的飞行计划简报里。 */
+/** 航图没有单独的页面，是机场详情里的一个标签；按站查 METAR 的气象页删了，起降两地的 METAR 在概览的飞行计划简报里。 */
 const NAV: NavLinkSpec[] = [
   { key: "dashboard", href: "/", icon: "squares2x2", phoneTab: true },
   {

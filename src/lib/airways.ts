@@ -10,7 +10,7 @@ import { wrapLon } from "@/lib/mapText";
  * 这两个是不同的东西，容易混：
  *
  *   /api/v1/route      can-api  —— 「这串航路字符串展开成哪些点」，RoutePlanner 用它
- *   /api/v1/aip/route  can-db   —— 「从 A 到 B 该怎么飞」的规划器，EFB 目前没用
+ *   /api/v1/aip/route  can-db   —— 「从 A 到 B 该怎么飞」的规划器，RouteGenerator 用它
  *   /api/v1/aip/airways can-db  —— **整张航路网**，这个文件用的就是它
  *
  * 前两个回答的是一条具体航路，这一个给的是整张图 —— 图层要的是后者。

@@ -91,11 +91,12 @@ const ALLOW_LIST: Record<string, Allowed> = {
   // 位置来自 can-fsd 的 datafeed（公开、无鉴权、带 `ACAO: *`，岛屿直连，见
   // `lib/datafeed.ts`）。两者不是一回事，datafeed 到位并不意味着需要这一条。
   // 哪天真要画"这架飞机刚才飞过哪里"再加。
-  // 起降两地的 METAR。**Weather.vue 那一页删掉之后只剩 Dashboard 一个消费者** ——
-  // 它是飞行计划简报的一部分（`v-if="plan"`），不是一个通用的查站工具。
+  // METAR 有三个调用方：Dashboard.vue 的起降天气、AirportDetail.vue 的机场报文、
+  // ProcedurePicker.vue 按风挑跑道。
   //
   // 这两条都带缓存，因为 can-api 按 IP 限流，而它眼里整站只有集群出口一个 IP ——
-  // 不缓存的话，所有成员合用一个每小时 60 次（METAR）/ 120 次（航路）的桶。
+  // 不缓存的话，所有成员合用一个每小时 300 次（METAR）/ 120 次（航路）的桶。缓存在
+  // 进程内，每个 Pod 各有一份。
   //
   // METAR 半小时一换，五分钟的缓存不会让人看到过期的天气（can-radar 同款）。
   //
@@ -105,7 +106,7 @@ const ALLOW_LIST: Record<string, Allowed> = {
   // 是 can-api 换了导航数据，五分钟之内还拿旧的展开结果，这可以接受。
   metar: {
     methods: ["GET"],
-    who: "Dashboard.vue 的起降天气",
+    who: "Dashboard.vue 的起降天气、AirportDetail.vue、ProcedurePicker.vue",
     cacheSeconds: 300,
     params: ["icao"],
   },
@@ -153,7 +154,7 @@ export function allowed(path: string): Allowed | undefined {
 }
 
 /**
- * 上面两条缓存共用一份。500 条足够装下全站一段时间里真正在问的机场和航路，又不
+ * 上面两条缓存共用一份，每个 Pod 各有一份。500 条足够装下全站一段时间里真正在问的机场和航路，又不
  * 至于被人拿随机航路串灌满内存。
  */
 const cache = new ResponseCache(500);
