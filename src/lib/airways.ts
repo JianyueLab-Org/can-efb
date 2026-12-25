@@ -599,7 +599,7 @@ export function toAirwayFixes(
   return { type: "FeatureCollection", features };
 }
 
-/** 航路点和导航台算同一个点的容差（度，约 0.6 NM）。 */
+/** 航路点、导航台和计划上的点算同一个点的容差（度，约 0.6 NM）。 */
 export const NAVAID_FIX_TOLERANCE_DEG = 0.01;
 
 /**

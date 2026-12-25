@@ -41,6 +41,7 @@ import {
   WEATHER_TILE_URL,
 } from "@/lib/weather";
 import { OCEANIC_COLORS } from "@/lib/oceanic";
+import type { PlanPointsOnChart } from "@/lib/routeGeometry";
 import {
   VFR_DEM_MAX_ZOOM,
   VFR_DEM_SOURCE,
@@ -318,12 +319,6 @@ export const ZOOM = {
   /** 机场地面（`lib/ground.ts`）。 */
   ground: GROUND_MIN_ZOOM,
 } as const;
-
-/**
- * 航图从这一级起自己给航路点、导航台写名字。计划航线中间的点名（`route-labels`）从这一级
- * 起不再换方位，见那一层。
- */
-const ROUTE_LABEL_FIXED_ZOOM = Math.min(ZOOM.waypointLabels, ZOOM.vorLabels);
 
 /** 最长跑道不短于这么多米的机场算主要机场，低缩放下只画它们。 */
 export const MAJOR_AIRPORT_MIN_RUNWAY_M = 2500;
@@ -725,11 +720,15 @@ export function onRouteOf(legs: readonly string[]): unknown[] {
 }
 
 /**
- * 这个航路点是点亮航段的端点：`key` 在 `legs` 的某个 `legKey` 里。计划航线自己写点
- * 名（`route-labels`），这些点在航路点图层上就不再写一遍。
+ * 这个航路点在计划上：`key` 在 `fixes`（`planPointsOnChart` 对上的）里，或者是点亮航
+ * 段的端点（在 `legs` 的某个 `legKey` 里）。计划航线自己写点名（`route-labels`），这
+ * 些点在航路点图层上就不再写一遍。
  */
-export function onRouteFixOf(legs: readonly string[]): unknown[] {
-  const keys = new Set<string>();
+export function onRouteFixOf(
+  legs: readonly string[],
+  fixes: readonly string[],
+): unknown[] {
+  const keys = new Set<string>(fixes);
   for (const leg of legs) {
     const [, a, b] = leg.split("|");
     keys.add(a);
@@ -1060,8 +1059,10 @@ const symbolOnly = {
   "icon-ignore-placement": true,
 };
 
-/** 不随主题变、由成员开关的样式选项。`themedProperties` 同样收它。 */
+/** 不随主题变的样式选项。`themedProperties` 同样收它。 */
 export interface StyleOptions {
+  /** 计划中间的点对上的航路点和导航台（`planPointsOnChart`），名字归 `route-labels`。 */
+  planPoints?: PlanPointsOnChart;
   /** 专注航路：计划以外的航路、代号牌和航路点压淡（`OPACITY.focusDim`）。 */
   routeFocus?: boolean;
   /**
@@ -1092,14 +1093,14 @@ export const VFR_LAYER_IDS = [
  *   → 航路 → 大洋航迹 → 计划航线 → 航线高度剖面 → 航路点 / 导航台 / 机场符号 → 全部标注
  *   → 机组高度柱 → 在线机组 → 自己的航迹 → 自己
  *
- * 标注内部自下而上是：经纬网、MORA、情报区、大洋航迹号、空域、地面、计划航线中间的点名、
- * 航路点、航路代号牌、导航台、机场、计划航线的起降机场、跑道号、管制、计划航线的航路代号和
+ * 标注内部自下而上是：经纬网、MORA、情报区、大洋航迹号、空域、地面、航路点、航路代号牌、
+ * 导航台、计划航线中间的点名、机场、计划航线的起降机场、跑道号、管制、计划航线的航路代号和
  * 等待航向。MapLibre 先放上面的，所以后者优先。
  */
 /**
  * `routeLegs`：计划点亮的航段键，见 `onRouteOf`。`routeAirports`：计划航线上的机场代号
  * （`lib/routeGeometry.ts` 的 `routeAirports`），名字归 `route-endpoint-labels` 写。
- * `options`：成员开关的样式选项，见 `StyleOptions`。
+ * `options`：见 `StyleOptions`。
  */
 export function buildStyle(
   theme: Theme,
@@ -1109,7 +1110,12 @@ export function buildStyle(
 ): StyleSpecification {
   const c = COLORS[theme];
   const onRoute = onRouteOf(routeLegs);
-  const onRouteFix = onRouteFixOf(routeLegs);
+  const onRouteFix = onRouteFixOf(routeLegs, options.planPoints?.fixes ?? []);
+  const onRouteNavaid = [
+    "in",
+    ["get", "key"],
+    ["literal", [...(options.planPoints?.navaids ?? [])]],
+  ];
   /* 专注时计划以外的线和航路点乘 `focusDim`，标注干脆不放（压淡的字读不出，只剩一
    * 块块淡色牌子，还照样占着避让的位置）。属性和 filter 在两种状态下都写：`applyStyle`
    * 只设列出来的，关掉专注时少写一个就留在专注的值上。 */
@@ -2140,38 +2146,6 @@ export function buildStyle(
       paint: { "text-color": c.textMuted, ...halo },
     },
     {
-      /* 计划航线中间的点名。参与避让，不压着别的字画。排在航图自己标点的两层（航路点、
-       * 导航台）之下：同一个点航图已经写了名字时，这一份放不下就藏，名字不写两遍；航图不
-       * 写的点（点亮航段的端点、程序点、坐标点）由这里写。
-       *
-       * 只在航图还不标点的缩放上找空位（四个方位，`labelLayout` 同款），撞上管制、机组
-       * 的字就换个方位。航图标点之后固定写在点下方：换方位会躲开航图那一份名字，等于写
-       * 两遍。 */
-      id: "route-labels",
-      type: "symbol",
-      source: "markers",
-      filter: [
-        "all",
-        ["==", ["get", "onRoute"], 1],
-        ["==", ["get", "airport"], 0],
-      ],
-      layout: {
-        "text-field": ["get", "ident"],
-        "text-font": TEXT.font,
-        "text-size": TEXT.route,
-        "text-variable-anchor": [
-          "step",
-          ["zoom"],
-          ["literal", ["top", "bottom", "right", "left"]],
-          ROUTE_LABEL_FIXED_ZOOM,
-          ["literal", ["top"]],
-        ],
-        "text-radial-offset": 0.8,
-        "text-justify": "auto",
-      },
-      paint: routeLabelPaint,
-    },
-    {
       id: "waypoint-labels",
       type: "symbol",
       source: "airwayFixes",
@@ -2228,16 +2202,24 @@ export function buildStyle(
         [">=", ["zoom"], ZOOM.minorNavaidLabels],
       ],
       layout: labelLayout(navaidIcon(theme), ICON.navaid, {
-        // 缩小时只写识别码，放大换成「台名 D 频率 识别码」。
+        /* 缩小时只写识别码，放大换成「台名 D 频率 识别码」。计划经过的台，识别码由
+         * `route-labels` 写，这里只占符号的位置。 */
         "text-field": [
           "step",
           ["zoom"],
-          ["get", "ident"],
+          ["case", onRouteNavaid, "", ["get", "ident"]],
           ZOOM.navaidFullLabels,
           ["get", "label"],
         ],
         "text-size": TEXT.navaid,
-        "symbol-sort-key": ["case", ["==", ["get", "tier"], "vor"], 0, 1],
+        "symbol-sort-key": [
+          "case",
+          onRouteNavaid,
+          -1,
+          ["==", ["get", "tier"], "vor"],
+          0,
+          1,
+        ],
       }),
       paint: {
         "icon-opacity": 0,
@@ -2245,6 +2227,42 @@ export function buildStyle(
         ...halo,
       },
     },
+    {
+      /* 计划航线中间的点名。在航路点、航路代号牌、导航台之上，机场和管制之下，四个方位
+       * 里找空位。航图上同一个点让出名字（`waypoint-labels` 的 filter、`navaid-labels`
+       * 的空串），不写两遍。计划经过的导航台换成「台名 D 频率 识别码」之后归
+       * `navaid-labels` 写，这里不写。 */
+      id: "route-labels",
+      type: "symbol",
+      source: "markers",
+      filter: [
+        "all",
+        ["==", ["get", "onRoute"], 1],
+        ["==", ["get", "airport"], 0],
+        [
+          "any",
+          ["<", ["zoom"], ZOOM.navaidFullLabels],
+          [
+            "!",
+            [
+              "in",
+              ["get", "key"],
+              ["literal", [...(options.planPoints?.navaidPoints ?? [])]],
+            ],
+          ],
+        ],
+      ],
+      layout: {
+        "text-field": ["get", "ident"],
+        "text-font": TEXT.font,
+        "text-size": TEXT.route,
+        "text-variable-anchor": ["top", "bottom", "right", "left"],
+        "text-radial-offset": 0.8,
+        "text-justify": "auto",
+      },
+      paint: routeLabelPaint,
+    },
+
     {
       id: "airport-labels",
       type: "symbol",

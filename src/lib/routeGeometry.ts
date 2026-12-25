@@ -6,7 +6,7 @@
  */
 import type { Feature, FeatureCollection } from "geojson";
 import { arc, type LatLon } from "@/lib/geo";
-import { legKey } from "@/lib/airways";
+import { legKey, NAVAID_FIX_TOLERANCE_DEG } from "@/lib/airways";
 import { holdMarks, racetrack, type HoldShape } from "@/lib/holds";
 
 export interface RoutePoint {
@@ -162,6 +162,11 @@ export function legSegment(from: RoutePoint, to: RoutePoint): RouteSegment {
   return segmentOf(to) ?? "route";
 }
 
+/** 计划上的点在 markers 里的键：代号 + 坐标。 */
+function pointKey(p: RoutePoint): string {
+  return `${p.ident}|${p.lon}|${p.lat}`;
+}
+
 export function pointFeatures(points: RoutePoint[]): FeatureCollection {
   // 已经标过名字的航路点（代号 + 坐标）。计划里同一个点出现第二次（起降同场、绕回来的
   // 航路），名字只写第一次：标注参与避让、会换方位，第二份不会叠在第一份上，而是挨着
@@ -172,13 +177,14 @@ export function pointFeatures(points: RoutePoint[]): FeatureCollection {
     features: points
       .filter((p) => !p.shape)
       .map((p) => {
-        const key = `${p.ident}|${p.lon}|${p.lat}`;
+        const key = pointKey(p);
         const first = !named.has(key);
         if (p.onRoute) named.add(key);
         return {
           type: "Feature",
           properties: {
             ident: p.ident,
+            key,
             airport: p.kind === "airport" ? 1 : 0,
             // 是不是**这条航路上**、该标名字的点。markers 这个 source 里同时装着航路
             // 的点和一批彼此无关的点（比如全国机场），只有前者该被标名字 —— 给几百个
@@ -188,6 +194,63 @@ export function pointFeatures(points: RoutePoint[]): FeatureCollection {
           geometry: { type: "Point", coordinates: [p.lon, p.lat] },
         };
       }),
+  };
+}
+
+/** 计划中间的点在航图上对上了哪些要素。三份都去重、排好序。 */
+export interface PlanPointsOnChart {
+  /** 航路点的 `key`。 */
+  fixes: readonly string[];
+  /** 导航台的 `key`。 */
+  navaids: readonly string[];
+  /** 对上了导航台的计划点，markers 里的 `key`。 */
+  navaidPoints: readonly string[];
+}
+
+/**
+ * 计划中间的点对上航图的哪些航路点、导航台：代号相同，经纬度差都不超过
+ * `NAVAID_FIX_TOLERANCE_DEG`。同名异地的不算。名字由计划航线写，这些要素让出来
+ * （`chartStyle.ts` 的 `StyleOptions.planPoints`）。机场归 `routeAirports`。
+ */
+export function planPointsOnChart(
+  points: readonly RoutePoint[],
+  fixes: FeatureCollection | null | undefined,
+  navaids: FeatureCollection | null | undefined,
+): PlanPointsOnChart {
+  const byIdent = new Map<string, RoutePoint[]>();
+  for (const p of points) {
+    if (p.shape || p.kind === "airport") continue;
+    const list = byIdent.get(p.ident);
+    if (list) list.push(p);
+    else byIdent.set(p.ident, [p]);
+  }
+  const match = (collection: FeatureCollection | null | undefined) => {
+    const keys = new Set<string>();
+    const pointKeys = new Set<string>();
+    if (byIdent.size) {
+      for (const f of collection?.features ?? []) {
+        const candidates = byIdent.get(String(f.properties?.ident ?? ""));
+        if (!candidates || f.geometry.type !== "Point") continue;
+        const [lon, lat] = f.geometry.coordinates;
+        for (const p of candidates) {
+          if (
+            Math.abs(p.lon - lon) > NAVAID_FIX_TOLERANCE_DEG ||
+            Math.abs(p.lat - lat) > NAVAID_FIX_TOLERANCE_DEG
+          ) {
+            continue;
+          }
+          keys.add(String(f.properties?.key ?? ""));
+          pointKeys.add(pointKey(p));
+        }
+      }
+    }
+    return { keys: [...keys].sort(), pointKeys: [...pointKeys].sort() };
+  };
+  const onNavaids = match(navaids);
+  return {
+    fixes: match(fixes).keys,
+    navaids: onNavaids.keys,
+    navaidPoints: onNavaids.pointKeys,
   };
 }
 
