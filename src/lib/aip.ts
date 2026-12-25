@@ -128,6 +128,8 @@ export function toNavaidPoints(list: Navaid[]): FeatureCollection {
         type: "Feature",
         properties: {
           ident: n.ident,
+          /* 计划经过的台靠它认（`lib/routeGeometry.ts` 的 `planPointsOnChart`）。 */
+          key: navaidKey(n),
           label: navaidLabel(n),
           cls,
           tier: navaidTier(cls),

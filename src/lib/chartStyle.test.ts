@@ -239,10 +239,10 @@ describe("图层顺序", () => {
       "markers",
       "grid-labels",
       "mora-labels",
-      "route-labels",
       "waypoint-labels",
       "airway-labels",
       "navaid-labels",
+      "route-labels",
       "airport-labels",
       "route-endpoint-labels",
       "atc-labels",
@@ -271,18 +271,82 @@ describe("图层顺序", () => {
     expect(loose).toEqual(["own"]);
   });
 
-  /** 航图自己给航路点、导航台写名字之后，中间的点名不再换方位：换了会躲开航图那一份，名字写两遍。 */
-  test("航图标点的缩放上，计划航线中间的点名固定写在点下方", () => {
-    const anchor = layer("route-labels").layout?.[
-      "text-variable-anchor"
-    ] as unknown[];
-    expect(anchor[0]).toBe("step");
-    expect(anchor[4]).toEqual(["literal", ["top"]]);
-    for (const id of ["waypoint-labels", "navaid-labels"]) {
-      expect(layer(id).minzoom ?? 0).toBeGreaterThanOrEqual(
-        anchor[3] as number,
+  /** 计划点名压过航图标点，同一个点在任何一级缩放上只由一层写名字。 */
+  describe("计划上的点只写一次名字", () => {
+    const planPoints = {
+      fixes: ["DIRECT"],
+      navaids: ["VOR|1|1"],
+      navaidPoints: ["VOR|1.001|1"],
+    };
+    const planned = (id: string, routeFocus = false) =>
+      (
+        buildStyle("light", [], [], { planPoints, routeFocus }) as unknown as {
+          layers: ChartLayer[];
+        }
+      ).layers.find((l) => l.id === id)!;
+    const drawn = (
+      id: string,
+      zoom: number,
+      properties: Record<string, unknown>,
+      routeFocus = false,
+    ) =>
+      featureFilter(planned(id, routeFocus).filter as never, id).filter(
+        { zoom } as never,
+        { type: 1, properties } as never,
       );
-    }
+    const navaidText = (zoom: number, key: string) => {
+      const parsed = createExpression(
+        planned("navaid-labels").layout?.["text-field"],
+        "layers.navaid-labels.text-field",
+      );
+      if (parsed.result !== "success") throw new Error("text-field 不合法");
+      return parsed.value.evaluate(
+        { zoom } as never,
+        { type: 1, properties: { key, ident: "VOR", label: "FULL" } } as never,
+      );
+    };
+
+    test("直飞的点：航路点图层只画符号，不压淡", () => {
+      const fix = (key: string) => ({ level: "high", navaid: "", key });
+      for (const focus of [false, true]) {
+        expect(drawn("waypoint-labels", 8, fix("DIRECT"), focus)).toBe(false);
+        expect(drawn("waypoint-symbols", 8, fix("DIRECT"), focus)).toBe(true);
+      }
+      expect(drawn("waypoint-labels", 8, fix("OTHER"))).toBe(true);
+      const opacity = createExpression(
+        planned("waypoint-symbols", true).paint?.["icon-opacity"],
+        "layers.waypoint-symbols.icon-opacity",
+      );
+      if (opacity.result !== "success") throw new Error("icon-opacity 不合法");
+      expect(
+        opacity.value.evaluate(
+          { zoom: 8 } as never,
+          { type: 1, properties: fix("DIRECT") } as never,
+        ),
+      ).toBe(1);
+    });
+
+    test("导航台：台名频率出来之前计划写，之后导航台写", () => {
+      const marker = (key: string) => ({ onRoute: 1, airport: 0, key });
+      const full = ZOOM.navaidFullLabels;
+      expect(drawn("route-labels", full - 0.1, marker("VOR|1.001|1"))).toBe(
+        true,
+      );
+      expect(navaidText(full - 0.1, "VOR|1|1")).toBe("");
+      expect(drawn("route-labels", full, marker("VOR|1.001|1"))).toBe(false);
+      expect(navaidText(full, "VOR|1|1")).toBe("FULL");
+      // 同名异地的台、计划上不是导航台的点不受影响。
+      expect(navaidText(full - 0.1, "VOR|9|9")).toBe("VOR");
+      expect(drawn("route-labels", full, marker("DIRECT|2|2"))).toBe(true);
+    });
+
+    test.each(["light", "dark"] as const)("%s 过 MapLibre 校验", (theme) => {
+      expect(
+        validateStyleMin(buildStyle(theme, [ON], [], { planPoints })).map(
+          (e) => e.message,
+        ),
+      ).toEqual([]);
+    });
   });
 
   /** 起降机场写在 `route-endpoint-labels`，中间的点写在 `route-labels`，各写一次；面板推来的点不写。 */

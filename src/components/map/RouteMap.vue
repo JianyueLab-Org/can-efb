@@ -83,6 +83,7 @@ import { addAtcImage } from "@/components/map/atcTagImage";
 import type { MapFocus } from "@/lib/mapBus";
 import type { MapPadding } from "@/lib/panelLayout";
 import {
+  planPointsOnChart,
   pointFeatures,
   routeLines,
   routeAirports,
@@ -493,6 +494,11 @@ function emitViewport() {
 /** 计划航线上的机场，名字归 `route-endpoint-labels`，`airport-labels` 让出来。 */
 const planAirports = computed(() => routeAirports(props.points ?? []));
 
+/** 计划中间的点对上的航路点和导航台，名字归 `route-labels`，它们让出来。 */
+const planPoints = computed(() =>
+  planPointsOnChart(props.points ?? [], props.airwayFixes, props.navaids),
+);
+
 /**
  * 切主题、换计划高亮。**没有手写清单**：`themedProperties` 从 `buildStyle` 里把每个
  * 图层的 filter 和每个 paint / layout 属性列出来，这里逐个比对当前值，变了才设。新
@@ -509,7 +515,7 @@ function applyStyle() {
     theme(),
     props.litLegs ?? [],
     planAirports.value,
-    { routeFocus: Boolean(props.routeFocus) },
+    { routeFocus: Boolean(props.routeFocus), planPoints: planPoints.value },
   )) {
     if (!map.getLayer(p.layer)) continue;
     const current =
@@ -1032,6 +1038,10 @@ watch(() => props.routeFocus, applyStyle);
 /* 起降机场换了，`airport-labels` 让名字的那份清单跟着换。比代号串：面板推来内容相同的
    新数组不重设样式。 */
 watch(() => planAirports.value.join(","), applyStyle);
+
+/* 对上的点换了（换计划、航路点或导航台载入），让名字的那几份清单跟着换。比内容：拖动
+   地图载入新的分块时，清单没变就不重设样式。 */
+watch(() => JSON.stringify(planPoints.value), applyStyle);
 
 /* 署名单独一个 watch，不跟着 render 走：它换的是控件不是图层数据，而 render 每
    次视野变化都会跑好几趟 —— 挂在那上面等于每拖一次地图就摘挂一次控件。 */

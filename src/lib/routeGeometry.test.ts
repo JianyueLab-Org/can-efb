@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { Feature, FeatureCollection } from "geojson";
 import { legKey } from "@/lib/airways";
 import {
+  planPointsOnChart,
   pointFeatures,
   routeAirports,
   routeLines,
@@ -67,9 +69,9 @@ describe("pointFeatures", () => {
       { ...route[2], onRoute: true },
     ]).features;
     expect(features.map((f) => f.properties)).toEqual([
-      { ident: "ZBAA", airport: 1, onRoute: 1 },
-      { ident: "ZSPD", airport: 1, onRoute: 0 },
-      { ident: "SASAN", airport: 0, onRoute: 1 },
+      { ident: "ZBAA", key: "ZBAA|116.58|40.08", airport: 1, onRoute: 1 },
+      { ident: "ZSPD", key: "ZSPD|121.8|31.14", airport: 1, onRoute: 0 },
+      { ident: "SASAN", key: "SASAN|118|38", airport: 0, onRoute: 1 },
     ]);
   });
 
@@ -87,6 +89,64 @@ describe("pointFeatures", () => {
     expect(features.map((f) => f.properties?.onRoute)).toEqual([
       0, 1, 1, 1, 0, 0, 1,
     ]);
+  });
+});
+
+/** 漏一个点，名字写两遍；多一个，图上少一个不在计划上的点名。 */
+describe("planPointsOnChart", () => {
+  const at = (
+    ident: string,
+    key: string,
+    lon: number,
+    lat: number,
+  ): Feature => ({
+    type: "Feature",
+    properties: { ident, key },
+    geometry: { type: "Point", coordinates: [lon, lat] },
+  });
+  const collection = (...features: Feature[]): FeatureCollection => ({
+    type: "FeatureCollection",
+    features,
+  });
+
+  test("代号和位置都对上才算；同名异地、同地异名、机场和几何点不算", () => {
+    const match = planPointsOnChart(
+      [
+        ...route,
+        { ident: "SHAPE", lat: 35, lon: 119, kind: "fix", shape: true },
+      ],
+      collection(
+        at("SASAN", "SASAN", 118.005, 37.995),
+        at("SASAN", "SASAN@RJ", 140, 38),
+        at("OTHER", "OTHER", 118, 38),
+        at("ZBAA", "ZBAA", 116.58, 40.08),
+        at("SHAPE", "SHAPE", 119, 35),
+      ),
+      null,
+    );
+    expect(match).toEqual({ fixes: ["SASAN"], navaids: [], navaidPoints: [] });
+  });
+
+  test("导航台带回台的键和计划点的键", () => {
+    const match = planPointsOnChart(
+      route,
+      null,
+      collection(
+        at("SASAN", "vor", 118.005, 38),
+        at("SASAN", "far", 118.02, 38),
+      ),
+    );
+    expect(match).toEqual({
+      fixes: [],
+      navaids: ["vor"],
+      navaidPoints: [pointFeatures([route[2]]).features[0].properties?.key],
+    });
+  });
+
+  test("没有计划时什么都对不上", () => {
+    expect(
+      planPointsOnChart([], collection(at("SASAN", "SASAN", 118, 38)), null),
+    ).toEqual({ fixes: [], navaids: [], navaidPoints: [] });
   });
 });
 

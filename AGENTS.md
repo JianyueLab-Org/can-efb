@@ -501,7 +501,7 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 在线机组 → 自己的航迹 → 自己的航向楔 → 自己。
 
 **标注优先级**靠图层顺序（MapLibre 先放上面的）：管制 > 计划航线的起降机场 > 机场 >
-导航台 > 航路代号牌 > 航路点 > 计划航线中间的点 > 经纬网度数；同层内用
+计划航线中间的点 > 导航台 > 航路代号牌 > 航路点 > 经纬网度数；同层内用
 `symbol-sort-key`。除 `own` 外所有标注参与避让。标注层带一份透明的同款图标，下面的标
 注绕开符号。密度由避让决定，门槛不为防挤往后推。
 
@@ -510,10 +510,11 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 - 起降机场（`route-endpoint-labels`）：四个方位里找空位，躲开管制的字，计划的两头总写得
   出来。`airport-labels` 不写这几个机场（`buildStyle` 的 `routeAirports`，由
   `lib/routeGeometry.ts` 的 `routeAirports` 从计划航线取），名字不写两遍。
-- 中间的点（`route-labels`）：排在航路点、导航台标注之下。同一个点航图已经写了名字，这
-  一份就放不下、藏掉；航图不写的点（点亮航段的端点、程序点、坐标点）由它写。航图标点之前
-  （z5 以下）它在四个方位里找空位；从航图标点那一级（`ROUTE_LABEL_FIXED_ZOOM`）起固定写
-  在点下方 —— 换方位会躲开航图那一份名字，等于写两遍。
+- 中间的点（`route-labels`）：排在航路点、导航台标注之上，四个方位里找空位。航图上同一个
+  点让出名字：`lib/routeGeometry.ts` 的 `planPointsOnChart` 按代号加坐标（差不超过
+  `NAVAID_FIX_TOLERANCE_DEG`）对出航路点和导航台，经 `buildStyle` 的 `options.planPoints`
+  写进样式。计划经过的导航台从 `ZOOM.navaidFullLabels` 起由 `navaid-labels` 写台名和频率，
+  `route-labels` 不写那个点。
 
 计划里同一个点出现第二次（起降同场、绕回来的航路；代号和坐标都相同）只有第一次标名字
 （`pointFeatures` 只给第一次打 `onRoute`）：标注会换方位，第二份不会叠在第一份上，而是挨着
