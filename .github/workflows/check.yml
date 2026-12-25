@@ -14,6 +14,10 @@ on:
 # 步骤写在这里而不是复用组织里的 web-check.yml：那份工作流的输入形状要去
 # JianyueLab-Org/actions 里确认，猜错了 CI 会以 startup_failure 收场，而那种
 # 失败连日志都没有。等确认过再换成 uses: 也只是删掉这几行的事。
+permissions:
+  contents: read
+  packages: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -24,7 +28,7 @@ jobs:
       # bun test 的行为一变，CI 红得和代码无关。升级时这里和本地一起改。
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.5
 
       # --frozen-lockfile：CI 不该顺手升级依赖。锁文件对不上就该红，而不是装
       # 一套和本地不同的东西然后通过。
