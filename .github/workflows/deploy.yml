@@ -76,7 +76,7 @@ jobs:
       # 和 check.yml 钉同一个版本。
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.5
 
       # GITHUB_TOKEN 给 can-ui（GitHub Packages），理由见 check.yml。
       - run: bun install --frozen-lockfile

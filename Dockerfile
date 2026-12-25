@@ -3,7 +3,7 @@
 # 式，装依赖 + 构建在前一段，跑的那一段只带 dist/ 和生产依赖 —— node_modules 里
 # @astrojs/check、typescript、tailwind、vue-tsc 这些加起来比应用本身大得多，没
 # 必要进运行镜像。
-FROM oven/bun:1 AS build
+FROM oven/bun:1.4.5 AS build
 WORKDIR /app
 
 # 先只拷 manifest，让依赖层在源码变动时仍然命中缓存。
