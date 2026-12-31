@@ -484,7 +484,6 @@
         "covering": "覆蓋扇區",
         "extending": "延伸席位",
         "frequency": "頻率",
-        "member": "成員",
         "rating": "等級",
         "online": "已在線",
         "atisText": "ATIS 內容",
@@ -509,7 +508,6 @@
         "cruise": "巡航高度",
         "tas": "巡航真空速",
         "alternate": "備降場",
-        "member": "成員",
         "online": "已在線"
       }
     },

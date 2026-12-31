@@ -4,8 +4,8 @@
  *
  * 内容照 can-radar 的 `RadarDetails.vue`（飞机那一半）：头部是呼号、空中 / 地面、
  * 机型；然后是起降机场和剩余距离 / 预计到达，四个实时数字（高度、高度层、地速、航
- * 向），应答机和飞行规则，飞行计划，航路原文和备注（默认收起），最后是谁在飞、飞
- * 了多久。和 `AtcDetails.vue` 同一个浮层位置，一次只有一张。
+ * 向），应答机和飞行规则，飞行计划，航路原文（默认收起），最后是 CAN ID 和飞了多
+ * 久。和 `AtcDetails.vue` 同一个浮层位置，一次只有一张。
  */
 import { computed, ref, watch } from "vue";
 import { Icon } from "@jianyuelab-org/can-ui";
@@ -34,7 +34,6 @@ export interface PilotDetailsText {
   cruise: string;
   tas: string;
   alternate: string;
-  member: string;
   online: string;
 }
 
@@ -244,26 +243,16 @@ const remaining = computed(() => {
           </dd>
         </div>
       </dl>
-      <!-- 航路原文和备注很长，默认收起，和 can-radar 一样。 -->
+      <!-- 航路原文很长，默认收起，和 can-radar 一样。 -->
       <details v-if="plan.route" class="mt-2 text-xs">
         <summary class="cursor-pointer text-muted">ROUTE</summary>
         <p class="mt-1 break-words font-mono leading-relaxed text-ink">
           {{ plan.route }}
         </p>
       </details>
-      <details v-if="plan.remarks" class="mt-2 text-xs">
-        <summary class="cursor-pointer text-muted">RMK</summary>
-        <p class="mt-1 break-words font-mono leading-relaxed text-muted">
-          {{ plan.remarks }}
-        </p>
-      </details>
     </section>
 
     <dl class="mt-3 space-y-1 border-t border-subtle pt-2 text-xs">
-      <div class="flex items-baseline justify-between gap-3">
-        <dt class="shrink-0 text-muted">{{ text.member }}</dt>
-        <dd class="min-w-0 truncate text-right text-ink">{{ pilot.name }}</dd>
-      </div>
       <div class="flex items-baseline justify-between gap-3">
         <dt class="shrink-0 text-muted">CAN ID</dt>
         <dd class="font-mono text-ink">{{ pilot.cid }}</dd>

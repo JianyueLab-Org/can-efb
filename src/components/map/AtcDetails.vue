@@ -3,7 +3,7 @@
  * 点中地图上的管制席位后弹出的详情卡。
  *
  * 内容照 can-radar 的 `RadarDetails.vue`（席位那一半）：头部是呼号和席位色的类型
- * 牌（ATIS 写 `ATIS`），然后是管制区 / 覆盖扇区 / 延伸席位 / 频率 / 成员 / 等级 /
+ * 牌（ATIS 写 `ATIS`），然后是管制区 / 覆盖扇区 / 延伸席位 / 频率 / CAN ID / 等级 /
  * 在线时长，最后是 ATC info 或 ATIS 原文。
  *
  * **在地图岛屿里画，不发给面板。** mapBus 只有面板 → 地图一个方向（AGENTS.md），
@@ -23,7 +23,6 @@ export interface AtcDetailsText {
   covering: string;
   extending: string;
   frequency: string;
-  member: string;
   rating: string;
   online: string;
   atisText: string;
@@ -61,7 +60,7 @@ const rows = computed(() => {
       value: parsed.extending.join(", "),
     });
   list.push({ label: props.text.frequency, value: c.frequency });
-  list.push({ label: props.text.member, value: `${c.name} (${c.cid})` });
+  list.push({ label: "CAN ID", value: c.cid });
   list.push({ label: props.text.rating, value: ratingShort(c.rating) });
   list.push({
     label: props.text.online,
