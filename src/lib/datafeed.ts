@@ -38,6 +38,7 @@ const FSD_ORIGIN = "https://data.ceruleanavi.net";
 
 export const DATAFEED_URL = `${FSD_ORIGIN}/v1/data.json`;
 
+/** `raw_data` 和 `remarks` 在公开数据源里恒为空串，所以不声明。 */
 export interface DatafeedFlightPlan {
   aircraft: string;
   alternate: string;
@@ -47,8 +48,6 @@ export interface DatafeedFlightPlan {
   departure: string;
   depatime: string;
   flight_rules: string;
-  raw_data: string;
-  remarks: string;
   route: string;
 }
 
@@ -81,13 +80,13 @@ export interface DatafeedPilot {
   logon_time: string;
   /** 见接口顶上的说明：可以不存在。 */
   longitude?: number;
-  name: string;
   /** 占着这架飞机雷达标牌的管制员呼号；没人接管时不存在。 */
   tracked_by?: string;
   /** 见接口顶上的说明。 */
   transponder?: number;
 }
 
+/** `name` 在公开数据源里恒为空串，飞行员那边也一样，所以都不声明。 */
 export interface DatafeedController {
   callsign: string;
   cid: string;
@@ -97,7 +96,6 @@ export interface DatafeedController {
   latitude: string;
   logon_time: string;
   longitude: string;
-  name: string;
   rating: number;
   text_atis: string[];
   /**

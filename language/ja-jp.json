@@ -484,7 +484,6 @@
         "covering": "カバーセクタ",
         "extending": "延伸席",
         "frequency": "周波数",
-        "member": "メンバー",
         "rating": "レーティング",
         "online": "接続時間",
         "atisText": "ATIS",
@@ -509,7 +508,6 @@
         "cruise": "巡航高度",
         "tas": "巡航TAS",
         "alternate": "代替飛行場",
-        "member": "メンバー",
         "online": "接続時間"
       }
     },

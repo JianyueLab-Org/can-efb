@@ -110,7 +110,6 @@ function station(
     latitude: "31.2",
     longitude: "121.4",
     logon_time: "2026-09-26 00:00:00",
-    name: "",
     rating: 5,
     text_atis: [],
     ...extra,
@@ -658,7 +657,6 @@ describe("两轮之间席位没变就不重画", () => {
     latitude: "31",
     logon_time: "2026-09-26T10:00:00",
     longitude: "121",
-    name: "Test",
     rating: 5,
     text_atis: [],
     ...over,
@@ -666,7 +664,7 @@ describe("两轮之间席位没变就不重画", () => {
 
   test("和画法无关的字段变了，键不变", () => {
     expect(coverageKey([ctr()])).toBe(
-      coverageKey([ctr({ logon_time: "2026-09-26T11:00:00", name: "Other" })]),
+      coverageKey([ctr({ logon_time: "2026-09-26T11:00:00" })]),
     );
   });
 

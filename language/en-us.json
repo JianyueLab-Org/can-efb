@@ -484,7 +484,6 @@
         "covering": "Covering",
         "extending": "Extending",
         "frequency": "Frequency",
-        "member": "Member",
         "rating": "Rating",
         "online": "Online for",
         "atisText": "ATIS",
@@ -509,7 +508,6 @@
         "cruise": "Cruise level",
         "tas": "Cruise TAS",
         "alternate": "Alternate",
-        "member": "Member",
         "online": "Online for"
       }
     },

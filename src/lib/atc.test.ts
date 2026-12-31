@@ -52,7 +52,6 @@ function station(
     latitude: "30",
     longitude: "120",
     logon_time: "2026-08-21 00:00:00",
-    name: "Someone",
     rating: 3,
     text_atis: [],
     ...extra,

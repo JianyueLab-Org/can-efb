@@ -13,7 +13,6 @@ const pilot = (over: Partial<DatafeedPilot>): DatafeedPilot => ({
   callsign: "CES123",
   cid: "1",
   logon_time: "",
-  name: "",
   altitude: 30000,
   groundspeed: 450,
   heading: 90,
