@@ -544,20 +544,36 @@ describe("buildCoverage — 场面席位的 Extending", () => {
     ).toEqual([]);
   });
 
-  test("扩到有进近多边形的场：多边形画，塔台的标牌留在机场", () => {
+  test("塔台扩到有进近多边形的场：不画多边形，只点亮标牌", () => {
     const { areas, labels, points, extended, tags } = buildCoverage(
       [station("ZSPD_TWR", 4, { text_atis: ["Extending - ZBAA"] })],
       boundaries,
       tracons,
       () => [40.08, 116.58],
     );
-    expect(kinds(areas)).toEqual(["tracon:ZSPD_TWR"]);
+    expect(areas.features).toEqual([]);
     expect(labels.features).toEqual([]);
     expect(points).toEqual([]);
     expect(extended.features).toEqual([]);
     expect(tags.features.map((f) => f.properties?.icao)).toEqual([
       "ZSPD",
       "ZBAA",
+    ]);
+  });
+
+  test("区域扩到有进近多边形的场：不画进近多边形；Covering 点名的照画", () => {
+    const areasOf = (line: string) =>
+      kinds(
+        buildCoverage(
+          [station("ZSHA_CTR", 6, { text_atis: [line] })],
+          boundaries,
+          tracons,
+        ).areas,
+      );
+    expect(areasOf("Extending - ZBAA")).toEqual(["fir:ZSHA_CTR"]);
+    expect(areasOf("Covering sector - ZBAA")).toEqual([
+      "fir:ZSHA_CTR",
+      "tracon:ZSHA_CTR",
     ]);
   });
 
