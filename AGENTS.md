@@ -330,7 +330,7 @@ can-web 再同步过来 —— 四个站各改各的，正是当初统一掉的�
 | 放行 / 地面 / 塔台 / ATIS                | 机场标牌，一个场一张                                           |
 | 对不上任何范围的                         | 点，不吞掉                                                     |
 
-- ATC info 的 `Covering sector - T30` 只画那几个扇区；`Extending - ZGZU` 按同一席位后缀再对一次，FSS 不扩（`lib/atisSectors.ts`）。
+- ATC info 的 `Covering sector - T30` 只画那几个扇区；`Extending - ZGZU` 按同一席位后缀再对一次，FSS 不扩（`lib/atisSectors.ts`）。进近多边形只认进近席位的 Extending，塔台和区域的不画。
 - 一个 id 有陆上、洋区两块时，`_FSS` 取洋区，其余取陆上。
 - **机场标牌**（`lib/atcTags.ts`，图层 `atc-tags`）：上面一行机场符号加 ICAO，下面四格 D G T A，有人的格子涂席位色（`FACILITY_COLORS`，A 是 ATIS 的琥珀），没人的暗灰。坐标取机场表，查不到退回第一个席位自己的坐标。点标牌弹排得最高的那个席位：塔台 > 地面 > 放行 > ATIS。场面席位按呼号后缀或 facility 认，标错 facility 的 `_TWR` 也算。
 - 标牌的图不预先注册：图片名是 `atc-tag:ICAO:四格:主题`（`tagImageId`，样式用 `tagImageExpression` 拼同一个名字），`RouteMap` 的 `setMissingStyleImageResolver` 交给 `components/map/atcTagImage.ts` 现画（pixelRatio 2）。不用 `styleimagemissing`：MapLibre 6 的那个事件不回填当次请求，首次布局里标牌是空的。主题在名字里，切主题时 `applyStyle` 换掉 `icon-image`，新主题那一套随之现画。所以这些图不在 `allImageIds` 里。

@@ -13,7 +13,7 @@
  *   个情报区）。ATC info 写了 `Covering sector - T30` 就只画那几个扇区；写了
  *   `Extending - ZGGG` 就按同一个席位后缀再对一次，加在上面。FSS 不扩。
  * - **进近**：SimAware 的进近多边形。`ZBAA_S_APP` 先找 `ZBAA_S`，再找 `ZBAA`。任何
- *   席位的 Covering / Extending 名字落在进近多边形上，也画。
+ *   席位的 Covering 名字落在进近多边形上，也画；Extending 只有进近席位的才画。
  * - **都对不上的非场面席位**（实际上就是没有进近多边形的进近）：以视野半径画一个
  *   虚线圈，上限 400 海里。圈是替身，有真几何的就不画圈。
  * - **场面席位**（放行 / 地面 / 塔台）和 **ATIS**：不画点，并进机场标牌（`lib/atcTags.ts`），
@@ -220,12 +220,14 @@ function traconShapesFor(
   const fromCovering = parsed.covering.flatMap((name) =>
     traconsForName(name, tracons),
   );
-  const fromExtending = allowsExtending(controller)
-    ? parsed.extending.flatMap((name) => {
-        const callsign = extendedCallsign(controller.callsign, name);
-        return callsign ? traconsFor(callsign, tracons) : [];
-      })
-    : [];
+  // `traconsFor` 只看机场前缀，`ZSSS_TWR` 也会对上虹桥的进近，所以先认席位。
+  const fromExtending =
+    controller.facility === FACILITY_APPROACH && allowsExtending(controller)
+      ? parsed.extending.flatMap((name) => {
+          const callsign = extendedCallsign(controller.callsign, name);
+          return callsign ? traconsFor(callsign, tracons) : [];
+        })
+      : [];
   const shapes: Feature[] = [];
   for (const f of [...fromCallsign, ...fromCovering, ...fromExtending]) {
     if (!shapes.includes(f)) shapes.push(f);
@@ -585,8 +587,7 @@ export function buildCoverage(
       const shapes = traconShapesFor(c, tracons);
       if (shapes.length) {
         for (const shape of shapes) area(c, shape, "tracon");
-        // 场面席位的标牌留在机场上：Extending 到一个有进近多边形的场时，can-radar
-        // 同样画那块多边形，但塔台的标牌不挪过去。
+        // 场面席位的标牌留在机场上，Covering 点名了进近多边形也不挪过去。
         if (!drawn && !airport) {
           label(
             c,
